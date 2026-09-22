@@ -291,7 +291,7 @@ abstract class BaseImageAdapter(
             ui.nextTitle = activity.getChapterDisplayTitle(fromChap)
             ui.loadingText = if (transition.isLoading) ctx.getString(R.string.transition_loading_previous) else null
 
-            if (settings.layout == CurrentReaderSettings.Layouts.PAGED && toChap != null) {
+            if ((settings.layout == CurrentReaderSettings.Layouts.PAGED || !activity.continuousChapters) && toChap != null) {
                 ui.buttonText = ctx.getString(R.string.transition_read_previous)
                 ui.buttonIcon = R.drawable.ic_round_arrow_back_ios_new_24
                 ui.buttonIconAtEnd = false
@@ -313,7 +313,7 @@ abstract class BaseImageAdapter(
             if (toChap != null) {
                 ui.nextTitle = activity.getChapterDisplayTitle(toChap)
                 ui.loadingText = if (transition.isLoading) ctx.getString(R.string.transition_loading_next) else null
-                if (settings.layout == CurrentReaderSettings.Layouts.PAGED) {
+                if (settings.layout == CurrentReaderSettings.Layouts.PAGED || !activity.continuousChapters) {
                     ui.buttonText = ctx.getString(R.string.transition_read_next)
                     ui.buttonIcon = R.drawable.ic_round_arrow_forward_ios_24
                     ui.buttonIconAtEnd = true

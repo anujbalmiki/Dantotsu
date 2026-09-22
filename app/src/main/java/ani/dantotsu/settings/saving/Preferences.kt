@@ -260,6 +260,7 @@ enum class PrefName(val data: Pref) {
     ReaderFilterContrast(Pref(Location.Reader, Float::class, 0f)),
     ReaderFilterSaturation(Pref(Location.Reader, Float::class, 1f)),
     ReaderFilterTemperature(Pref(Location.Reader, Float::class, 0f)),
+    ContinuousChapters(Pref(Location.Reader, Boolean::class, false)),
     
     // Data Saver
     DataSaverMode(Pref(Location.Reader, Int::class, 0)), // 0=NONE, 1=BANDWIDTH_HERO, 2=WSRV_NL
