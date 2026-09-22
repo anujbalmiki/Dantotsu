@@ -23,7 +23,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.model.GlideUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import android.widget.NumberPicker
+import ani.dantotsu.media.DownloadSelectionTint
 import ani.dantotsu.currContext
 import ani.dantotsu.download.anime.AnimeDownloader
 
@@ -157,19 +157,23 @@ class EpisodeAdapter(
     private fun bindCard(holder: ComposeItemHolder, position: Int) {
         val ep = arr[position]
         val s = cardState(ep)
-        val click = { fragment.onEpisodeClick(ep.number) }
-        val long: (() -> Unit)? = if (!s.viewed && media.userProgress != null) {
-            { updateProgress(media, ep.number) }
-        } else null
+        val click = { if (selectionMode) toggleSelection(holder.bindingAdapterPosition) else fragment.onEpisodeClick(ep.number) }
+        // Long-press starts selection on every row; a tap toggles once selection is open.
+        val long: (() -> Unit)? = if (media.format == "LOCAL") null else {
+            { if (selectionMode) toggleSelection(holder.bindingAdapterPosition) else fragment.startEpisodeSelection(ep.number) }
+        }
+        val selected = isSelected(ep.number)
         holder.show {
+            DownloadSelectionTint(selected) {
             when (type) {
                 0 -> EpisodeListCard(
                     s, click, long,
-                    onDownloadClick = { onDownloadClick(ep.number) },
-                    onDownloadLongClick = { onDownloadLongClick(ep.number, holder.bindingAdapterPosition) },
+                    onDownloadClick = { if (selectionMode) toggleSelection(holder.bindingAdapterPosition) else onDownloadClick(ep.number) },
+                    onDownloadLongClick = { long?.invoke() },
                 )
                 1 -> EpisodeGridCard(s, click, long)
                 else -> EpisodeCompactCard(s, click, long)
+            }
             }
         }
     }
@@ -189,46 +193,87 @@ class EpisodeAdapter(
         }
     }
 
-    private fun onDownloadLongClick(episodeNumber: String, pos: Int) {
-        if (pos < 0 || pos >= arr.size) return
-        if (downloadedEpisodes.contains(episodeNumber)) {
-            fragment.requireContext().customAlertDialog().apply {
-                setTitle("Multi Episode Deleter")
-                setMessage("Enter the number of episodes to delete")
-                val input = NumberPicker(currContext())
-                input.minValue = 1
-                input.maxValue = itemCount - pos
-                input.value = 1
-                setCustomView(input)
-                setPosButton(R.string.ok) {
-                    context.customAlertDialog().apply {
-                        setTitle("Delete Episodes")
-                        setMessage("Are you sure you want to delete Episodes $episodeNumber -> ${arr[pos + input.value - 1].number}?")
-                        setPosButton(R.string.yes) { fragment.multiDelete(episodeNumber, input.value) }
-                        setNegButton(R.string.no)
-                    }.show()
-                }
-                setNegButton(R.string.cancel)
-                show()
-            }
-        } else {
-            fragment.requireContext().customAlertDialog().apply {
-                setTitle("Multi Episode Downloader")
-                setMessage("Enter the number of episodes to download")
-                val input = NumberPicker(currContext())
-                input.minValue = 1
-                input.maxValue = itemCount - pos
-                input.value = 1
-                setCustomView(input)
-                setPosButton(R.string.ok) { fragment.multiDownload(episodeNumber, input.value) }
-                setNegButton(R.string.cancel)
-                show()
-            }
-        }
-    }
-
     override fun getItemCount(): Int = arr.size
     private val downloadedEpisodes = mutableSetOf<String>()
+
+    // ---- bulk selection ----------------------------------------------------------------
+    private val selectedKeys = linkedSetOf<String>()
+    var selectionMode = false
+        private set
+
+    /** Fired whenever the ticked count changes, so the contextual toolbar can retitle itself. */
+    var onSelectionChanged: (() -> Unit)? = null
+
+    val selectedCount: Int get() = selectedKeys.size
+
+    fun selectedEpisodes(): List<String> = arr.map { it.number }.filter { it in selectedKeys }
+
+    fun beginSelection(episodeNumber: String? = null) {
+        selectionMode = true
+        episodeNumber?.let { selectedKeys.add(it) }
+        notifyItemRangeChanged(0, arr.size)
+        onSelectionChanged?.invoke()
+    }
+
+    fun endSelection() {
+        if (!selectionMode && selectedKeys.isEmpty()) return
+        selectionMode = false
+        selectedKeys.clear()
+        notifyItemRangeChanged(0, arr.size)
+    }
+
+    fun toggleSelection(position: Int) {
+        val episode = arr.getOrNull(position) ?: return
+        if (!selectedKeys.remove(episode.number)) selectedKeys.add(episode.number)
+        notifyItemChanged(position)
+        onSelectionChanged?.invoke()
+    }
+
+    fun selectAll() {
+        selectedKeys.clear()
+        arr.forEach { selectedKeys.add(it.number) }
+        notifyItemRangeChanged(0, arr.size)
+        onSelectionChanged?.invoke()
+    }
+
+    /** Ticks every episode whose parsed number falls inside [from]..[to]. */
+    fun selectNumberRange(from: Float, to: Float): Int {
+        var ticked = 0
+        arr.forEach { episode ->
+            val number = episodeNumberOf(episode.number) ?: return@forEach
+            if (number in from..to && selectedKeys.add(episode.number)) ticked++
+        }
+        notifyItemRangeChanged(0, arr.size)
+        onSelectionChanged?.invoke()
+        return ticked
+    }
+
+    fun selectDownloaded(): Int {
+        var ticked = 0
+        arr.forEach { episode ->
+            if (downloadedEpisodes.contains(episode.number) && selectedKeys.add(episode.number)) {
+                ticked++
+            }
+        }
+        notifyItemRangeChanged(0, arr.size)
+        onSelectionChanged?.invoke()
+        return ticked
+    }
+
+    /** Lowest and highest parsed episode numbers, for seeding the range dialog. */
+    fun numberBounds(): Pair<Float, Float>? {
+        val numbers = arr.mapNotNull { episodeNumberOf(it.number) }
+        if (numbers.isEmpty()) return null
+        return numbers.min() to numbers.max()
+    }
+
+    private fun episodeNumberOf(number: String): Float? =
+        MediaNameAdapter.findEpisodeNumber(number)
+            ?: MediaNameAdapter.findChapterNumber(number)
+            ?: number.trim().toFloatOrNull()
+
+    private fun isSelected(number: String) = number in selectedKeys
+
 
     fun clearAllDownloaded() {
         downloadedEpisodes.clear()

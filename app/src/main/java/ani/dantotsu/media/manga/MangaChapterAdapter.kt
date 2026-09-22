@@ -11,9 +11,9 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
-import android.widget.NumberPicker
 import androidx.lifecycle.coroutineScope
 import androidx.recyclerview.widget.RecyclerView
+import ani.dantotsu.media.DownloadSelectionTint
 import ani.dantotsu.media.anime.ChapterListCard
 import ani.dantotsu.media.anime.DownloadUi
 import ani.dantotsu.media.anime.EpisodeCardState
@@ -49,6 +49,88 @@ class MangaChapterAdapter(
 
     private val activeDownloads = mutableSetOf<String>()
     private val downloadedChapters = mutableSetOf<String>()
+
+    // ---- bulk selection ----------------------------------------------------------------
+    // Keyed by uniqueNumber() so a selection survives the list being re-sorted or re-filtered.
+    private val selectedKeys = linkedSetOf<String>()
+    var selectionMode = false
+        private set
+
+    /** Fired whenever the ticked count changes, so the contextual toolbar can retitle itself. */
+    var onSelectionChanged: (() -> Unit)? = null
+
+    val selectedCount: Int get() = selectedKeys.size
+
+    fun selectedChapters(): List<MangaChapter> = arr.filter { it.uniqueNumber() in selectedKeys }
+
+    fun beginSelection(chapter: MangaChapter? = null) {
+        selectionMode = true
+        chapter?.let { selectedKeys.add(it.uniqueNumber()) }
+        notifyItemRangeChanged(0, arr.size)
+        onSelectionChanged?.invoke()
+    }
+
+    fun endSelection() {
+        if (!selectionMode && selectedKeys.isEmpty()) return
+        selectionMode = false
+        selectedKeys.clear()
+        notifyItemRangeChanged(0, arr.size)
+    }
+
+    fun toggleSelection(position: Int) {
+        val chapter = arr.getOrNull(position) ?: return
+        val key = chapter.uniqueNumber()
+        if (!selectedKeys.remove(key)) selectedKeys.add(key)
+        notifyItemChanged(position)
+        onSelectionChanged?.invoke()
+    }
+
+    fun selectAll() {
+        selectedKeys.clear()
+        arr.forEach { selectedKeys.add(it.uniqueNumber()) }
+        notifyItemRangeChanged(0, arr.size)
+        onSelectionChanged?.invoke()
+    }
+
+    /** Ticks every chapter whose parsed number falls inside [from]..[to]. */
+    fun selectNumberRange(from: Float, to: Float): Int {
+        var ticked = 0
+        arr.forEach { chapter ->
+            val number = chapterNumberOf(chapter) ?: return@forEach
+            if (number in from..to && selectedKeys.add(chapter.uniqueNumber())) ticked++
+        }
+        notifyItemRangeChanged(0, arr.size)
+        onSelectionChanged?.invoke()
+        return ticked
+    }
+
+    fun selectDownloaded(): Int {
+        var ticked = 0
+        arr.forEach { chapter ->
+            if (isDownloaded(chapter) && selectedKeys.add(chapter.uniqueNumber())) ticked++
+        }
+        notifyItemRangeChanged(0, arr.size)
+        onSelectionChanged?.invoke()
+        return ticked
+    }
+
+    /** Lowest and highest parsed chapter numbers, for seeding the range dialog. */
+    fun numberBounds(): Pair<Float, Float>? {
+        val numbers = arr.mapNotNull { chapterNumberOf(it) }
+        if (numbers.isEmpty()) return null
+        return numbers.min() to numbers.max()
+    }
+
+    private fun chapterNumberOf(chapter: MangaChapter): Float? =
+        MediaNameAdapter.findChapterNumber(chapter.number) ?: chapter.number.trim().toFloatOrNull()
+
+    private fun isSelected(chapter: MangaChapter) = chapter.uniqueNumber() in selectedKeys
+
+    private fun startSelectionFrom(chapter: MangaChapter) {
+        if (selectionMode) {
+            toggleSelection(arr.indexOf(chapter))
+        } else fragment.startChapterSelection(chapter)
+    }
 
     fun isDownloading(chapterNumber: String): Boolean = activeDownloads.contains(chapterNumber)
     fun isDownloaded(chapterNumber: String): Boolean = downloadedChapters.contains(chapterNumber)
@@ -157,52 +239,16 @@ class MangaChapterAdapter(
         }
     }
 
-    fun downloadNChaptersFrom(position: Int, n: Int) {
-        //download next n chapters
-        if (position < 0 || position >= arr.size) return
-        for (i in 0..<n) {
-            if (position + i < arr.size) {
-                val chapter = arr[position + i]
-                val chapterNumber = chapter.uniqueNumber()
-                if (activeDownloads.contains(chapterNumber)) {
-                    //do nothing
-                    continue
-                } else if (isDownloaded(chapter)) {
-                    //do nothing
-                    continue
-                } else {
-                    fragment.onMangaChapterDownloadClick(chapter)
-                }
-            }
-        }
-    }
-
-    fun deleteNChaptersFrom(position: Int, n: Int){
-        //delete next n chapters
-        if (position < 0 || position >= arr.size) return
-        for (i in 0..<n) {
-            if (position + i < arr.size) {
-                val chapter = arr[position + i]
-                val chapterNumber = chapter.uniqueNumber()
-                if(activeDownloads.contains(chapterNumber) || activeDownloads.contains(chapter.number)){
-                    fragment.onMangaChapterStopDownloadClick(chapter)
-                }
-                else if (isDownloaded(chapter)) {
-                    fragment.onMangaChapterRemoveDownloadClick(chapter)
-                }
-            }
-        }
-    }
-
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         setAnimation(holder.itemView.context, holder.itemView)
         val ep = arr[position]
         val holderCompose = holder as ComposeItemHolder
         val chapterNumber = MediaNameAdapter.findChapterNumber(ep.number)
         val viewed = media.userProgress != null && (chapterNumber ?: 9999f) <= media.userProgress!!.toFloat()
-        val long: (() -> Unit)? = if (media.userProgress != null && !viewed) {
-            { updateProgress(media, MediaNameAdapter.findChapterNumber(ep.number).toString()) }
-        } else null
+        // Long-press starts selection on every row; a tap toggles once selection is open.
+        val long: (() -> Unit)? = if (media.format == "LOCAL") null else { { startSelectionFrom(ep) } }
+        val open = { if (selectionMode) toggleSelection(holderCompose.bindingAdapterPosition) else fragment.onMangaChapterClick(ep) }
+        val selected = isSelected(ep)
         val unique = ep.uniqueNumber()
         val downloading = activeDownloads.contains(unique) || activeDownloads.contains(ep.number)
         val download = when {
@@ -215,6 +261,7 @@ class MangaChapterAdapter(
             ?.let { glideUrl(FileUrl(it, imageHeaders())) }
             ?: coverFallback()
         holderCompose.show {
+            DownloadSelectionTint(selected) {
             if (type != 1 && thumbnail != null) {
                 ChapterThumbnailCard(
                     state = EpisodeCardState(
@@ -229,9 +276,9 @@ class MangaChapterAdapter(
                     scanlator = ep.scanlator?.takeIf { it != "Unknown" }
                         ?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() },
                     thumbnailWidth = thumbnailWidth,
-                    onClick = { fragment.onMangaChapterClick(ep) }, onLongClick = long,
-                    onDownloadClick = { onDownloadClick(ep) },
-                    onDownloadLongClick = { onDownloadLongClick(ep, holderCompose.bindingAdapterPosition) },
+                    onClick = open, onLongClick = long,
+                    onDownloadClick = { if (selectionMode) toggleSelection(holderCompose.bindingAdapterPosition) else onDownloadClick(ep) },
+                    onDownloadLongClick = { long?.invoke() },
                 )
             } else if (type == 1) {
                 EpisodeCompactCard(
@@ -239,17 +286,18 @@ class MangaChapterAdapter(
                         number = chapterNumber?.toInt()?.toString() ?: ep.number, title = "", thumbnail = null,
                         viewed = viewed,
                     ),
-                    onClick = { fragment.onMangaChapterClick(ep) }, onLongClick = long,
+                    onClick = open, onLongClick = long,
                 )
             } else {
                 ChapterListCard(
                     number = ep.number, status = ep.progress, date = formatDate(ep.date),
                     scanlator = ep.scanlator?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() },
                     viewed = viewed, download = download,
-                    onClick = { fragment.onMangaChapterClick(ep) }, onLongClick = long,
-                    onDownloadClick = { onDownloadClick(ep) },
-                    onDownloadLongClick = { onDownloadLongClick(ep, holderCompose.bindingAdapterPosition) },
+                    onClick = open, onLongClick = long,
+                    onDownloadClick = { if (selectionMode) toggleSelection(holderCompose.bindingAdapterPosition) else onDownloadClick(ep) },
+                    onDownloadLongClick = { long?.invoke() },
                 )
+            }
             }
         }
     }
@@ -298,45 +346,6 @@ class MangaChapterAdapter(
             }
         } else {
             fragment.onMangaChapterDownloadClick(chapter)
-        }
-    }
-
-    private fun onDownloadLongClick(chapter: MangaChapter, pos: Int) {
-        if (pos < 0 || pos >= arr.size) return
-        val chapterNumber = chapter.uniqueNumber()
-        if (activeDownloads.contains(chapterNumber) || isDownloaded(chapter)) {
-            fragment.requireContext().customAlertDialog().apply {
-                setTitle("Multi Chapter Deleter")
-                setMessage("Enter the number of chapters to delete")
-                val input = NumberPicker(currContext())
-                input.minValue = 1
-                input.maxValue = itemCount - pos
-                input.value = 1
-                setCustomView(input)
-                setPosButton(R.string.ok) {
-                    fragment.requireContext().customAlertDialog().apply {
-                        setTitle("Delete Chapters")
-                        setMessage("Are you sure you want to delete the next ${input.value} chapters?")
-                        setPosButton(R.string.yes) { deleteNChaptersFrom(pos, input.value) }
-                        setNegButton(R.string.no)
-                    }.show()
-                }
-                setNegButton(R.string.cancel)
-                show()
-            }
-        } else {
-            fragment.requireContext().customAlertDialog().apply {
-                setTitle("Multi Chapter Downloader")
-                setMessage("Enter the number of chapters to download")
-                val input = NumberPicker(currContext())
-                input.minValue = 1
-                input.maxValue = itemCount - pos
-                input.value = 1
-                setCustomView(input)
-                setPosButton("OK") { downloadNChaptersFrom(pos, input.value) }
-                setNegButton("Cancel")
-                show()
-            }
         }
     }
 
