@@ -110,6 +110,7 @@ private fun ListTools(ui: SourceHeaderUi) {
         ActionChip(stringResource(R.string.watch_party), R.drawable.ic_round_groups_24, ui.onParty, iconTint = tint)
     }
     if (ui.showTorrent) ActionChip(null, R.drawable.ic_round_magnet_24, ui.onTorrent)
+    if (ui.showDownloadManager) ActionChip(null, R.drawable.ic_download_24, ui.onDownloadManager)
     ListOptionsChip(ui)
 }
 
