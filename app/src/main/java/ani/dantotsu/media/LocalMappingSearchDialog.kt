@@ -47,6 +47,8 @@ class LocalMappingSearchDialog : ComposeBottomSheetFragment() {
     var searchType: String = "ANIME" // ANIME or MANGA
     var searchFormat: String? = null // NOVEL for local novels
     var onMappingSelected: ((Int) -> Unit)? = null
+    /** False when the caller keeps the mapping itself (titles opened from an extension). */
+    var saveMapping = true
 
     @Composable
     override fun Content() {
@@ -73,7 +75,7 @@ class LocalMappingSearchDialog : ComposeBottomSheetFragment() {
         }
         androidx.compose.runtime.LaunchedEffect(Unit) { search() }
 
-        SearchSheet("Map to AniList", query, { query = it }, { search() }, loading) {
+        SearchSheet(if (saveMapping) "Map to AniList" else "Link to AniList", query, { query = it }, { search() }, loading) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(124.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 16.dp),
@@ -83,7 +85,7 @@ class LocalMappingSearchDialog : ComposeBottomSheetFragment() {
                     Column(
                         Modifier.padding(6.dp).clickable {
                             val mapKey = folderName ?: return@clickable
-                            PrefManager.setCustomVal("local_mapping_$mapKey", media.id)
+                            if (saveMapping) PrefManager.setCustomVal("local_mapping_$mapKey", media.id)
                             snackString("Mapped to: ${media.userPreferredName}")
                             onMappingSelected?.invoke(media.id)
                             dismiss()

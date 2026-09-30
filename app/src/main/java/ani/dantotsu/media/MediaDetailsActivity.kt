@@ -65,6 +65,8 @@ import ani.dantotsu.media.anime.player.PlayerSubtitleManager
 import ani.dantotsu.others.Xubtitle
 import ani.dantotsu.settings.PlayerSettingsActivity
 import ani.dantotsu.media.comments.CommentsFragment
+import ani.dantotsu.media.extension.checkExtensionTitleOnAniList
+import ani.dantotsu.media.extension.setupExtensionTitle
 import ani.dantotsu.snackString
 import ani.dantotsu.parsers.StreamTypeDetector
 import ani.dantotsu.parsers.Video
@@ -207,6 +209,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
 
         setupMediaHeader(bannerAnimations)
         setupAddToListButton(rescueMode)
+        if (media.id < 0 && savedInstanceState == null) checkExtensionTitleOnAniList(media.id)
         setupMediaObservers(rescueMode, bannerAnimations, isDownload)
         setupViewPagerAndTabs(rescueMode, isDownload)
         setupRefreshObserver()
@@ -473,7 +476,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
     private fun setupAddToListButton(rescueMode: Boolean) {
         updateMediaProgressUi(rescueMode)
         if (media.id < 0) {
-            binding.mediaAddToList.setOnClickListener { snackString(getString(R.string.not_on_anilist_desc)) }
+            setupExtensionTitle(media.id, binding.mediaAddToList)
             return
         }
         binding.mediaAddToList.setOnClickListener {
