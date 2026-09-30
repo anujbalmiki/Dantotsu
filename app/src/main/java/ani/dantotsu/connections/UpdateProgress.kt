@@ -8,6 +8,7 @@ import ani.dantotsu.connections.mal.MAL
 import ani.dantotsu.connections.mangabaka.MangaBaka
 import ani.dantotsu.currContext
 import ani.dantotsu.media.Media
+import ani.dantotsu.media.extension.ExtensionTitles
 import ani.dantotsu.media.emptyMedia
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
@@ -34,6 +35,16 @@ fun updateProgress(media: Media, number: String) {
 
     if (incognito) {
         toast("Sneaky sneaky :3")
+        return
+    }
+
+    if (media.id < 0) {
+        // Opened straight from an extension: not on any service, so progress stays on the phone.
+        if (progressInt > (media.userProgress ?: -1)) {
+            media.userProgress = progressInt
+            ExtensionTitles.setProgress(media.id, progressInt)
+            toast(currContext()?.getString(R.string.setting_progress, progressInt))
+        }
         return
     }
 

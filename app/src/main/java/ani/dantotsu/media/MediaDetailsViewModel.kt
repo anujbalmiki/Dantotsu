@@ -160,6 +160,8 @@ class MediaDetailsViewModel : ViewModel() {
                 val service = detailsService(m)
                 when {
                     m.id == 0 && m.format?.startsWith("LOCAL") == true -> loadLocalMedia(m)
+                    // below 0: a title opened straight from an extension, shown as it is
+                    m.id < 0 -> loadAnilistOrRescue(m)
                     service != null -> {
                         val details = if (service == MediaServiceType.MANGABAKA) MangaBaka.query.mediaDetails(m)
                         else Comick.query.mediaDetails(m)
@@ -1741,7 +1743,7 @@ class MediaDetailsViewModel : ViewModel() {
     }
 
     private suspend fun getBakaId(media: Media, bakaBase: String, headers: Map<String, String>): Int? {
-        if (media.id != 0) {
+        if (media.id > 0) {
             val id = fetchBakaSourceId("$bakaBase/source/anilist/${media.id}", headers)
             if (id != null && id != 0) return id
         }
