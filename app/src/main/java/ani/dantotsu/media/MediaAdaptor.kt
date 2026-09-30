@@ -1,5 +1,6 @@
 package ani.dantotsu.media
 
+import ani.dantotsu.media.extension.ExtensionTitles
 import kotlin.math.roundToInt
 import ani.dantotsu.preloadMediaCover
 import android.annotation.SuppressLint
@@ -190,6 +191,9 @@ class MediaAdaptor(
         if ((mediaList?.size ?: 0) > position && position != -1) {
             val media = mediaList?.get(position) ?: return
             if (media.isSkeleton) return
+            if (media.id < 0 && media.origin == "extension") {
+                ExtensionTitles.get(media.id)?.let { ExtensionTitles.open(activity, it); return }
+            }
             if (bitmap != null) MediaSingleton.bitmap = bitmap
             ContextCompat.startActivity(
                 activity,

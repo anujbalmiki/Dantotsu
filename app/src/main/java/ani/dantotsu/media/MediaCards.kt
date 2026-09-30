@@ -1,5 +1,6 @@
 package ani.dantotsu.media
 
+import ani.dantotsu.media.extension.ExtensionTitles
 import androidx.compose.foundation.layout.defaultMinSize
 import android.view.ViewOutlineProvider
 import android.graphics.Outline
@@ -129,6 +130,10 @@ private fun smallBitmap(source: Bitmap?, maxDimension: Int): Bitmap? {
 /** Opens the media details page, sharing the cover as a scene transition when [cover] is given. */
 fun openMediaDetails(activity: Activity, media: Media, cover: ImageView?) {
     if (media.isSkeleton) return
+    if (media.id < 0 && media.origin == "extension") {
+        // Opened from an extension: reopen through its source, which may have moved.
+        ExtensionTitles.get(media.id)?.let { ExtensionTitles.open(activity, it); return }
+    }
     val bitmap = cover?.let { smallBitmap(imageBitmap(it), 100) }
     if (bitmap != null) MediaSingleton.bitmap = bitmap
     ContextCompat.startActivity(
