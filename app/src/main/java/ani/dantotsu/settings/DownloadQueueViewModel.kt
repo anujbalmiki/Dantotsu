@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ani.dantotsu.R
 import ani.dantotsu.download.DownloadsManager
+import ani.dantotsu.download.FailedDownloads
 import ani.dantotsu.download.anime.AnimeDownloaderService
 import ani.dantotsu.download.anime.AnimeServiceDataSingleton
 import ani.dantotsu.download.manga.MangaDownloaderService
@@ -108,7 +109,7 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
         updateJob = null
     }
 
-    private fun refreshUI() {
+    fun refreshUI() {
         items = getDownloadsListItems(getSelectedMediaType())
     }
 
@@ -158,6 +159,13 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
                 }
                 DownloadsListItem.QueueItemWrapper(item, progress)
             })
+        }
+
+        // Failed downloads of this type, kept across restarts
+        val failed = FailedDownloads.all().filter { it.type == type }
+        if (failed.isNotEmpty()) {
+            listItems.add(DownloadsListItem.FailedHeader(failed.size, type == MediaType.MANGA))
+            listItems.addAll(failed.map { DownloadsListItem.Failed(it) })
         }
 
         // 2. Downloaded Media Items (CRUD & Insights)
