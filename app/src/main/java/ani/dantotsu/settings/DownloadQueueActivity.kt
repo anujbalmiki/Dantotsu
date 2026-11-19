@@ -395,7 +395,7 @@ sealed class QueueItem {
         override val title: String get() = task.title
         override val subTitle: String get() = task.chapter
         override val type: String get() = "Manga"
-        override val uniqueId: String get() = task.chapter
+        override val uniqueId: String get() = MangaDownloaderService.downloadKey(task.title, task.chapter)
         override val mediaType: MediaType get() = MediaType.MANGA
     }
 
@@ -403,7 +403,7 @@ sealed class QueueItem {
         override val title: String get() = task.title
         override val subTitle: String get() = task.chapter
         override val type: String get() = "Novel"
-        override val uniqueId: String get() = task.chapter
+        override val uniqueId: String get() = NovelDownloaderService.downloadKey(task.title, task.chapter)
         override val mediaType: MediaType get() = MediaType.NOVEL
     }
 }
