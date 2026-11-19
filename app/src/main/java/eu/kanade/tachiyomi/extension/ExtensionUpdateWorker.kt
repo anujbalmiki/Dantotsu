@@ -17,7 +17,9 @@ import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 /** Refreshes the available-extension lists and notifies when installed extensions have updates. */
@@ -32,6 +34,9 @@ class ExtensionUpdateWorker(appContext: Context, params: WorkerParameters) :
             val manga = Injekt.get<MangaExtensionManager>()
             val novel = Injekt.get<NovelExtensionManager>()
             anime.awaitInitialized()
+            manga.awaitInitialized()
+            // NovelExtensionManager has no suspend wait, only a flag.
+            withTimeoutOrNull(30_000) { while (!novel.isInitialized) delay(250) }
             anime.findAvailableExtensions()
             manga.findAvailableExtensions()
             novel.findAvailableExtensions()
