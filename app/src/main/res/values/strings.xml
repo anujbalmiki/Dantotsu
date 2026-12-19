@@ -1903,6 +1903,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="failed_downloads_header">Failed</string>
     <string name="retry_all">Retry all</string>
     <string name="clear_failed">Clear</string>
+    <string name="retry_unavailable">Can\'t retry this one from here, open the title and download it again</string>
     <string name="retry_opened_title">Could not retry from here, opened the title instead</string>
     <!-- ext-migrate -->
     <string name="move_to_source">Move to another source</string>

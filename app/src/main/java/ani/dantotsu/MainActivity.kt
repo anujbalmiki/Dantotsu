@@ -766,6 +766,10 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, ani.dantotsu.connections.anilist.UrlMedia::class.java).setData(uri))
                 return
             }
+            // Only settings files get the prompt; anything else falls through silently as before.
+            if (intent.type == null) return
+            val fileName = DocumentFile.fromSingleUri(this, uri)?.name ?: uri.lastPathSegment ?: ""
+            if (!fileName.endsWith(".ani", true) && !fileName.endsWith(".sani", true)) return
             // Never import settings from an external intent without asking
             customAlertDialog().apply {
                 setTitle("Import settings?")

@@ -551,7 +551,7 @@ class AnimeDownloaderService : Service() {
 
     // Anime retry needs a fresh server pick, so only title and episode are kept.
     private fun recordFailure(task: AnimeDownloadTask, error: String) {
-        val mediaId = task.sourceMedia?.id ?: return
+        val mediaId = task.sourceMedia?.let { FailedDownloads.retryId(it) } ?: return
         FailedDownloads.add(
             FailedDownloads.Entry(MediaType.ANIME, task.title, task.episode, mediaId, error = error.take(200))
         )

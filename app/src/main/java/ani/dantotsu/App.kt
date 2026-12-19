@@ -73,8 +73,14 @@ class App : Application(), GraphProvider<AppGraph> {
 
     val mFTActivityLifecycleCallbacks = FTActivityLifecycleCallbacks()
 
+    // The heap report process only parses a dump file and skips app start-up, so nothing is set up there.
+    private val isHeapReport by lazy {
+        android.os.Build.VERSION.SDK_INT >= 28 && getProcessName().endsWith(":heapreport")
+    }
+
     override fun onLowMemory() {
         super.onLowMemory()
+        if (isHeapReport) return
         try {
             com.bumptech.glide.Glide.get(this).clearMemory()
         } catch (_: Exception) {
@@ -84,9 +90,8 @@ class App : Application(), GraphProvider<AppGraph> {
     @OptIn(DelicateCoroutinesApi::class)
     override fun onCreate() {
         super.onCreate()
-        // The heap report process only parses a dump file; the full app start-up would eat the
-        // memory it needs.
-        if (android.os.Build.VERSION.SDK_INT >= 28 && getProcessName().endsWith(":heapreport")) return
+        // The full app start-up would eat the memory the heap report process needs.
+        if (isHeapReport) return
         PrefManager.init(this)
         ani.dantotsu.themes.CustomFontManager.restoreMissingFont(this)
         graph.inject(this)
@@ -374,6 +379,7 @@ class App : Application(), GraphProvider<AppGraph> {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (isHeapReport) return
         try {
             com.bumptech.glide.Glide.get(this).trimMemory(level)
         } catch (_: Exception) {

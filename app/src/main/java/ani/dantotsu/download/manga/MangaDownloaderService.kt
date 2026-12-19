@@ -413,7 +413,7 @@ class MangaDownloaderService : Service() {
             }
         } catch (e: Exception) {
             // a user cancel is not a failure
-            val mediaId = task.sourceMedia?.id
+            val mediaId = task.sourceMedia?.let { FailedDownloads.retryId(it) }
             if (e !is kotlinx.coroutines.CancellationException && mediaId != null) {
                 FailedDownloads.add(
                     FailedDownloads.Entry(

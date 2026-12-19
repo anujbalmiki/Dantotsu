@@ -17,6 +17,8 @@ data class PendingProgressUpdate(
     val startDate: FuzzyDate? = null,
     val endDate: FuzzyDate? = null,
     val customLists: List<String>? = null,
+    // fork: failed online sync attempts, so an entry AniList can never accept is dropped
+    val attempts: Int = 0,
 ) : java.io.Serializable {
     companion object {
         private const val serialVersionUID = 2L

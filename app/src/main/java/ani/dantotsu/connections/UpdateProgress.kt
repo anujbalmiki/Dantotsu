@@ -113,10 +113,10 @@ private fun syncOnlineProgress(media: Media, progress: Int) {
             if (Anilist.userid != null && alId != null) {
                 if (Anilist.mutation.editList(alId, progress, status = status)) {
                     // Drop any older queued entry for this media so sync can't move progress backwards.
-                    removeQueuedProgress(media.id)
+                    removeQueuedProgress(alId)
                     syncPendingProgressUpdates()
                 } else {
-                    queueProgressUpdate(media, progress, status ?: "CURRENT")
+                    queueProgressUpdate(media, alId, progress, status ?: "CURRENT")
                 }
             }
             MAL.query.editList(
@@ -136,9 +136,10 @@ private fun syncOnlineProgress(media: Media, progress: Int) {
     }
 }
 
-private fun queueProgressUpdate(media: Media, progress: Int, status: String) {
+private fun queueProgressUpdate(media: Media, alId: Int, progress: Int, status: String) {
+    // Queue the AniList id the write used: media.id may be a MAL, MangaBaka or Comick id.
     val pending = PendingProgressUpdate(
-        mediaId = media.id,
+        mediaId = alId,
         idMAL = media.idMAL,
         isAnime = media.anime != null,
         progress = progress,
@@ -146,7 +147,7 @@ private fun queueProgressUpdate(media: Media, progress: Int, status: String) {
     )
     val existing: List<PendingProgressUpdate> =
         PrefManager.getVal(PrefName.PendingProgressUpdates, listOf())
-    PrefManager.setVal(PrefName.PendingProgressUpdates, existing.filterNot { it.mediaId == media.id } + pending)
+    PrefManager.setVal(PrefName.PendingProgressUpdates, existing.filterNot { it.mediaId == alId } + pending)
 }
 
 private fun removeQueuedProgress(mediaId: Int) {
@@ -179,6 +180,11 @@ fun syncPendingProgressUpdates() {
                 remaining.remove(update)
             } else if (Anilist.anilistDisabledSignal) {
                 break
+            } else {
+                // Online but still failing (deleted title, bad id): give up after 5 tries.
+                val i = remaining.indexOf(update)
+                if (update.attempts + 1 >= 5) remaining.removeAt(i)
+                else remaining[i] = update.copy(attempts = update.attempts + 1)
             }
         }
         PrefManager.setVal(PrefName.PendingProgressUpdates, remaining)

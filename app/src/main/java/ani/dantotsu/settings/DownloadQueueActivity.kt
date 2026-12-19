@@ -65,6 +65,7 @@ import ani.dantotsu.download.novel.NovelDownloaderService
 import ani.dantotsu.download.novel.NovelServiceDataSingleton
 import ani.dantotsu.initActivity
 import ani.dantotsu.media.MediaType
+import ani.dantotsu.media.extension.ExtensionTitles
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.ui.components.NetworkImage
@@ -341,8 +342,18 @@ class DownloadQueueActivity : AppCompatActivity() {
                 false
             }
             if (!queued) {
-                snackString(R.string.retry_opened_title)
-                startActivity(Intent(this@DownloadQueueActivity, MediaDetailsActivity::class.java).putExtra("mediaId", entry.mediaId))
+                val extTitle = if (entry.mediaId < 0) ExtensionTitles.get(entry.mediaId) else null
+                when {
+                    extTitle != null -> {
+                        snackString(R.string.retry_opened_title)
+                        ExtensionTitles.open(this@DownloadQueueActivity, extTitle)
+                    }
+                    entry.mediaId > 0 -> {
+                        snackString(R.string.retry_opened_title)
+                        startActivity(Intent(this@DownloadQueueActivity, MediaDetailsActivity::class.java).putExtra("mediaId", entry.mediaId))
+                    }
+                    else -> snackString(R.string.retry_unavailable)
+                }
             }
             viewModel.refreshUI()
         }

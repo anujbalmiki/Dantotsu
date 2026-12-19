@@ -6,7 +6,9 @@ import androidx.core.content.ContextCompat
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.download.manga.MangaDownloaderService
 import ani.dantotsu.download.manga.MangaServiceDataSingleton
+import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaType
+import ani.dantotsu.media.extension.ExtensionTitles
 import ani.dantotsu.parsers.DynamicMangaParser
 import ani.dantotsu.parsers.MangaSources
 import ani.dantotsu.settings.saving.PrefManager
@@ -81,6 +83,20 @@ object FailedDownloads {
     fun clear() = save(emptyList())
 
     /**
+     * Id to store for a retry: the AniList id, or the negative extension-title id. 0 when neither
+     * exists (a MAL, MangaBaka or Comick title with no AniList match), which disables retry.
+     */
+    fun retryId(media: Media): Int =
+        media.anilistId ?: media.id.takeIf { it < 0 && media.origin == "extension" } ?: 0
+
+    /** The Media to download into again, without guessing at another service's ids. */
+    suspend fun loadMedia(mediaId: Int): Media? = when {
+        mediaId < 0 -> ExtensionTitles.get(mediaId)?.let { ExtensionTitles.media(it) }
+        mediaId > 0 -> Anilist.query.getMedia(mediaId)
+        else -> null
+    }
+
+    /**
      * Re-resolves the chapter's pages (old image URLs expire) and queues a fresh manga task.
      * Returns false when that is not possible (extension gone, no network), so the caller can
      * open the title page instead.
@@ -90,7 +106,7 @@ object FailedDownloads {
         val parser = MangaSources.list.firstOrNull { it.name == e.source }?.get?.value
             as? DynamicMangaParser ?: return false
         // The service rewrites media.json from this on success, so it must be a real Media.
-        val media = Anilist.query.getMedia(e.mediaId) ?: return false
+        val media = loadMedia(e.mediaId) ?: return false
         val oldLang = parser.sourceLanguage
         val images = try {
             parser.sourceLanguage = e.sourceLang

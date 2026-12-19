@@ -145,7 +145,9 @@ object ExtensionRepoFetchHelper {
         repoPref: PrefName,
         originalUrl: String = repoUrl,
         parseLegacyJsonArray: (bytes: ByteArray, cleanBase: String, repository: String) -> List<T>?,
-        parseStorePayload: suspend (bytes: ByteArray, cleanBase: String, originalUrl: String, repository: String) -> List<T>?
+        parseStorePayload: suspend (bytes: ByteArray, cleanBase: String, originalUrl: String, repository: String) -> List<T>?,
+        // fork: a repo whose index_v2 points back at itself used to recurse forever
+        redirects: Int = 0,
     ): List<T> {
         val cleanBase = cleanRepoUrl(repoUrl)
         val candidates = buildCandidateUrls(repoUrl, cleanBase)
@@ -177,7 +179,7 @@ object ExtensionRepoFetchHelper {
                             )
                         }
                         val nextUrl = legacyRepo?.indexV2
-                        if (!nextUrl.isNullOrBlank()) {
+                        if (!nextUrl.isNullOrBlank() && redirects < 3) {
                             updateRepoUrl(repoPref, originalUrl, nextUrl)
                             return fetchExtensionsForRepo(
                                 networkService = networkService,
@@ -186,7 +188,8 @@ object ExtensionRepoFetchHelper {
                                 repoPref = repoPref,
                                 originalUrl = originalUrl,
                                 parseLegacyJsonArray = parseLegacyJsonArray,
-                                parseStorePayload = parseStorePayload
+                                parseStorePayload = parseStorePayload,
+                                redirects = redirects + 1,
                             )
                         }
                     }

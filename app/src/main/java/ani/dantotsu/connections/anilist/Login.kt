@@ -35,7 +35,8 @@ class Login : AppCompatActivity() {
             finish()
         }
         // AniList doesn't echo `state`, so confirm before an external link replaces a live login
-        if (Anilist.token.isNullOrEmpty()) {
+        // Read the stored token: Anilist.token is still null when this link cold-starts the app.
+        if (!Anilist.getSavedToken()) {
             save()
         } else {
             AlertDialog.Builder(this)
