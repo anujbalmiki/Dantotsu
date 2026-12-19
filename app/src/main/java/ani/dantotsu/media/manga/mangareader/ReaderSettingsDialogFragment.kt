@@ -423,6 +423,13 @@ class ReaderSettingsDialogFragment : ComposeBottomSheetFragment() {
                 activity.updatePreloadAmount(amount)
             },
         )
+        var continuous by remember { mutableStateOf(activity.continuousChapters) }
+        SwitchLine(stringResource(R.string.continuous_chapters), R.drawable.ic_round_view_column_24, continuous) {
+            continuous = it
+            PrefManager.setVal(PrefName.ContinuousChapters, it)
+            activity.continuousChapters = it
+            activity.applySettings()
+        }
         SwitchLine(stringResource(R.string.always_show_chapter_transition), R.drawable.ic_round_view_column_24, chapterTransition) {
             chapterTransition = it
             settings.alwaysShowChapterTransition = it
