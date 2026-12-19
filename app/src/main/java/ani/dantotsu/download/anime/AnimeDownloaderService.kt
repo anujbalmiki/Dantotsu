@@ -326,6 +326,7 @@ class AnimeDownloaderService : Service() {
                 }
 
                 val outputFile = prepareOutputFile(task, outputDir)
+                task.started = true
                 executeFfmpegDownload(task, outputFile, baseOutputDir, notifi)
 
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -558,6 +559,7 @@ class AnimeDownloaderService : Service() {
 
     // failed or cancelled: drop this episode's partial output so it is never imported as complete
     private fun removePartialEpisode(task: AnimeDownloadTask) {
+        if (!task.started) return
         runCatching {
             findSubDirectory(this, MediaType.ANIME, task.title, task.episode)?.deleteRecursively(this, false)
         }
@@ -776,6 +778,9 @@ class AnimeDownloaderService : Service() {
         var sessionId: Long = -1,
         @Volatile var cancelled: Boolean = false
     ) {
+        // set once output is about to be written; guards partial cleanup so an older complete copy survives early failures
+        @Volatile var started: Boolean = false
+
         fun getTaskName(): String {
             return "${title.replace("/", "")}/${episode.replace("/", "")}"
         }
