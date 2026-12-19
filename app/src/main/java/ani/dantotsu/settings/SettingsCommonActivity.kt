@@ -118,7 +118,7 @@ class SettingsCommonActivity : SettingsScreenActivity() {
         val box = TextBoxState()
         fun handleOkAction() {
             if (box.text.isNotBlank()) {
-                box.text.trim().toCharArray(password)
+                box.text.trim().take(16).toCharArray(password)
                 dialog.dismiss()
                 callback(password)
             } else {
