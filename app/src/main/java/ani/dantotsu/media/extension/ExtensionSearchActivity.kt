@@ -17,7 +17,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.R
 import ani.dantotsu.databinding.ActivityExtensionSearchBinding
-import ani.dantotsu.databinding.ItemCharacterBinding
+import ani.dantotsu.databinding.ItemExtensionTitleBinding
 import ani.dantotsu.initActivity
 import ani.dantotsu.loadImage
 import ani.dantotsu.navBarHeight
@@ -89,7 +89,7 @@ class ExtensionSearchActivity : AppCompatActivity() {
 
     private fun loadSources() {
         val names = listOf(getString(R.string.all_extensions)) + ExtensionTitles.sourceNames(anime)
-        binding.extensionSearchSource.setAdapter(ArrayAdapter(this, R.layout.item_dropdown, names))
+        binding.extensionSearchSource.setAdapter(ArrayAdapter(this, R.layout.item_extension_dropdown, names))
         source = names.first()
         binding.extensionSearchSource.setText(source, false)
         if (names.size == 1) snackString(getString(R.string.no_extension_sources))
@@ -187,7 +187,7 @@ class ExtensionSearchActivity : AppCompatActivity() {
     )
 
     private class Adapter(val items: MutableList<Item>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        class Holder(val binding: ItemCharacterBinding) : RecyclerView.ViewHolder(binding.root)
+        class Holder(val binding: ItemExtensionTitleBinding) : RecyclerView.ViewHolder(binding.root)
         class Header(val text: TextView) : RecyclerView.ViewHolder(text)
 
         fun add(section: List<Item>) {
@@ -207,7 +207,7 @@ class ExtensionSearchActivity : AppCompatActivity() {
                 typeface = ResourcesCompat.getFont(context, R.font.poppins_bold)
                 textSize = 16f
             })
-            else Holder(ItemCharacterBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+            else Holder(ItemExtensionTitleBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
         override fun getItemCount() = items.size
 

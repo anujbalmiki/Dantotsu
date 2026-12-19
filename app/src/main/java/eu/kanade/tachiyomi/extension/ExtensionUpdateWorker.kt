@@ -8,7 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import ani.dantotsu.parsers.mangayomi.MangayomiExtensions
+import ani.dantotsu.parsers.novel.NovelExtension
 import ani.dantotsu.parsers.novel.NovelExtensionManager
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
@@ -43,13 +43,19 @@ class ExtensionUpdateWorker(appContext: Context, params: WorkerParameters) :
 
             val names = anime.installedExtensionsFlow.value.filter { it.hasUpdate }.map { it.name } +
                 manga.installedExtensionsFlow.value.filter { it.hasUpdate }.map { it.name } +
-                novel.allInstalledExtensionsFlow.first().filter { it.canUpdate }.map { it.name }
+                novel.allInstalledExtensionsFlow.first().filter { it.updatable() }.map { it.name }
             if (names.isNotEmpty()) ExtensionUpdateNotifier(applicationContext).promptUpdates(names.distinct())
             Result.success()
         } catch (e: Exception) {
             Logger.log("ExtensionUpdateWorker failed: ${e.message}")
             Result.retry()
         }
+    }
+
+    private fun NovelExtension.updatable() = when (this) {
+        is NovelExtension.JsPlugin -> hasUpdate
+        is NovelExtension.Tsundoku -> hasUpdate
+        else -> false
     }
 
     companion object {

@@ -118,7 +118,7 @@ object ExtensionTitles {
         val copy = moved.filterKeys { "${target.id}_${it.removePrefix("${oldId}_")}" !in have && !it.endsWith("_torrent_url") }
             .mapKeys { "${target.id}_${it.key.removePrefix("${oldId}_")}" }
         val lang = PrefManager.getNullableCustomVal("subLang_$oldId", null, String::class.java)
-        PrefManager.setCustomVals(copy + if (lang != null) mapOf("subLang_${target.id}" to lang) else emptyMap())
+        (copy + if (lang != null) mapOf("subLang_${target.id}" to lang) else emptyMap()).forEach { (k, v) -> PrefManager.setCustomVal(k, v) }
 
         moved.keys.forEach { PrefManager.removeCustomVal(it) }
         PrefManager.removeCustomVal("subLang_$oldId")
