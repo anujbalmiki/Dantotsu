@@ -1911,7 +1911,6 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="update_all_extensions">Update all</string>
     <string name="extension_update_check">Check for extension updates</string>
     <string name="extension_update_check_desc">Check in the background every 12 hours and notify when updates exist</string>
-</resources>
     <!-- stats -->
     <string name="stats_this_device">This device</string>
     <string name="stats_watching">Watching</string>
