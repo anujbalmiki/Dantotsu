@@ -119,6 +119,8 @@ class AnimeExtensionApi {
 
         val badge = ExtensionRepoMetaHelper.getRepoBadgeName(repository)
         return list.filter { ext ->
+            // Entries without a package (a Mangayomi index, say) have no APK to install.
+            if (ext.pkg.isBlank()) return@filter false
             val majorLib = ext.extractMajorLibVersion()
             majorLib in ExtensionLoader.ANIME_LIB_VERSION_MIN..ExtensionLoader.ANIME_LIB_VERSION_MAX
         }.map { ext ->
