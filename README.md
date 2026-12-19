@@ -29,6 +29,18 @@ It integrates with [**AniList**](https://anilist.co/), [**MyAnimeList**](https:/
 >
 > **By using Dantotsu, you agree to comply with our [Terms of Service & Privacy Policy](./privacy_policy.md). Please review it to understand our DMCA-compliant, tracking functionality and our non-involvement with any content or services beyond AniList, MyAnimeList, MangaBaka, Comick, and Discord.**
 
+## This fork
+Personal fork, rebased onto upstream every night. Builds are on the [releases page](https://github.com/anujbalmiki/Dantotsu/releases). What it adds:
+
+- **Manga reader that does not run out of memory.** Pages are cached compressed and decoded at screen size, so long sessions no longer crash. New **Continuous Chapters** setting (off by default) keeps one chapter in memory at a time.
+- **Downloads.** Select several chapters or episodes and download or delete them at once, a download manager button, a failed-downloads list with Retry, and an optional "download ahead" for the next chapters or episodes.
+- **Mangayomi extensions.** JavaScript anime extensions from Mangayomi repos install and play like Aniyomi ones. Add the repo under anime extension repos.
+- **Titles AniList does not have.** Search > **Sources** searches every installed extension at once. Open any result to read or watch it; progress is kept on the phone, it shows up in Continue Reading / Watching, and it can move to another source.
+- **Getting them onto AniList.** On those titles, **Not on AniList** offers **Submit to AniList** and **Link to AniList** (moves your progress over).
+- **Also:** offline progress queue that syncs when back online, background extension update check, per-title data in backups, and a "This device" watch/read time card in Stats.
+
+Details and the sync setup are in [FORK.md](FORK.md).
+
 ## Downloads
 <div align="center">
   <p>
