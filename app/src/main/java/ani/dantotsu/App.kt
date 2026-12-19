@@ -73,15 +73,6 @@ class App : Application(), GraphProvider<AppGraph> {
 
     val mFTActivityLifecycleCallbacks = FTActivityLifecycleCallbacks()
 
-    @OptIn(DelicateCoroutinesApi::class)
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        try {
-            com.bumptech.glide.Glide.get(this).trimMemory(level)
-        } catch (_: Exception) {
-        }
-    }
-
     override fun onLowMemory() {
         super.onLowMemory()
         try {
@@ -90,6 +81,7 @@ class App : Application(), GraphProvider<AppGraph> {
         }
     }
 
+    @OptIn(DelicateCoroutinesApi::class)
     override fun onCreate() {
         super.onCreate()
         // The heap report process only parses a dump file; the full app start-up would eat the
@@ -374,6 +366,10 @@ class App : Application(), GraphProvider<AppGraph> {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        try {
+            com.bumptech.glide.Glide.get(this).trimMemory(level)
+        } catch (_: Exception) {
+        }
         if (level >= TRIM_MEMORY_UI_HIDDEN && mFTActivityLifecycleCallbacks.currentActivity == null) {
             RPCManager.clearPresence(this)
         }
