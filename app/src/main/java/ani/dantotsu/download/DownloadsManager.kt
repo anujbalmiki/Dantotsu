@@ -32,7 +32,10 @@ import kotlin.math.pow
 @SingleIn(AppScope::class)
 class DownloadsManager(private val context: Context) {
     private val gson = Gson()
-    private val downloadsList = loadDownloads().toMutableList()
+    // Bulk delete removes entries from one IO coroutine per chapter while the UI reads the list;
+    // a plain ArrayList threw IndexOutOfBoundsException mid removeAll. Always mutate it through
+    // removeIf/add, which are atomic here (Kotlin's removeAll {} extension is not).
+    private val downloadsList = java.util.concurrent.CopyOnWriteArrayList(loadDownloads())
 
     val mangaDownloadedTypes: List<DownloadedType>
         get() = downloadsList.filter { it.type == MediaType.MANGA }
@@ -110,7 +113,7 @@ class DownloadsManager(private val context: Context) {
         onFinished: () -> Unit
     ) {
         removeDownloadCompat(context, downloadedType, toast)
-        downloadsList.removeAll { it.titleName == downloadedType.titleName && it.chapterName == downloadedType.chapterName }
+        downloadsList.removeIf { it.titleName == downloadedType.titleName && it.chapterName == downloadedType.chapterName }
         CoroutineScope(Dispatchers.IO).launch {
             removeDirectory(downloadedType, toast)
             withContext(Dispatchers.Main) {
@@ -118,6 +121,38 @@ class DownloadsManager(private val context: Context) {
             }
         }
         saveDownloads()
+    }
+
+    /**
+     * Deletes several downloads of one title in one background pass. The title folder is listed
+     * once and only chapters with a folder actually on disk are deleted; the rest (picked by
+     * mistake, or index entries whose files are already gone) are skipped. Their index entries
+     * are dropped either way. [onFinished] runs on the main thread with the deleted chapter names
+     * and the number skipped.
+     */
+    fun removeDownloads(
+        type: MediaType,
+        title: String,
+        chapters: List<String>,
+        onFinished: (deleted: List<String>, skipped: Int) -> Unit
+    ) {
+        CoroutineScope(Dispatchers.IO).launch {
+            val onDisk = findSubDirectory(context, type, title)
+                ?.listFiles()
+                ?.filter { it.isDirectory && it.name != null }
+                ?.associateBy { it.name!! }
+                .orEmpty()
+            val deleted = ArrayList<String>()
+            chapters.forEach { chapter ->
+                removeDownloadCompat(context, DownloadedType(title, chapter, type), false)
+                val dir = onDisk[chapter.findValidName()] ?: onDisk[chapter]
+                if (dir != null && dir.delete()) deleted.add(chapter)
+            }
+            val picked = chapters.toHashSet()
+            downloadsList.removeIf { it.type == type && it.titleName == title && it.chapterName in picked }
+            saveDownloads()
+            withContext(Dispatchers.Main) { onFinished(deleted, chapters.size - deleted.size) }
+        }
     }
 
     fun getSize(downloadedType: DownloadedType): Double {
@@ -157,15 +192,15 @@ class DownloadsManager(private val context: Context) {
         }
         when (type) {
             MediaType.MANGA -> {
-                downloadsList.removeAll { it.titleName == title && it.type == MediaType.MANGA }
+                downloadsList.removeIf { it.titleName == title && it.type == MediaType.MANGA }
             }
 
             MediaType.ANIME -> {
-                downloadsList.removeAll { it.titleName == title && it.type == MediaType.ANIME }
+                downloadsList.removeIf { it.titleName == title && it.type == MediaType.ANIME }
             }
 
             MediaType.NOVEL -> {
-                downloadsList.removeAll { it.titleName == title && it.type == MediaType.NOVEL }
+                downloadsList.removeIf { it.titleName == title && it.type == MediaType.NOVEL }
             }
         }
         saveDownloads()
@@ -178,38 +213,13 @@ class DownloadsManager(private val context: Context) {
     }
 
     private fun cleanDownload(type: MediaType) {
-        // remove all folders that are not in the downloads list
+        // Folders missing from the index are never deleted: names can differ from index entries
+        // (legacy raw title, SAF " (1)" duplicates) and the files are the user's data.
         val directory = getBaseDirectory(context, type)
-        val downloadsSubLists = when (type) {
-            MediaType.MANGA -> mangaDownloadedTypes
-            MediaType.ANIME -> animeDownloadedTypes
-            else -> novelDownloadedTypes
-        }
-        if (directory?.exists() == true && directory.isDirectory) {
-            val files = directory.listFiles()
-            // An empty index with folders still on disk means the index was lost, not
-            // that every folder is orphaned - deleting here would wipe the library.
-            if (downloadsSubLists.isEmpty() && files.isNotEmpty()) {
-                Logger.log(
-                    "cleanDownload($type): index empty but ${files.size} folder(s) on disk " +
-                        "-- skipping delete, run rebuildIndexFromDisk()"
-                )
-            } else {
-                for (file in files) {
-                    if (!downloadsSubLists.any { it.titleName == file.name }) {
-                        file.delete()
-                    }
-                }
-            }
-        }
         //now remove all downloads that do not have a folder
-        val iterator = downloadsList.iterator()
-        while (iterator.hasNext()) {
-            val download = iterator.next()
+        downloadsList.removeIf { download ->
             val downloadDir = directory?.findFolder(download.titleName)
-            if ((downloadDir?.exists() == false && download.type == type) || download.titleName.isBlank()) {
-                iterator.remove()
-            }
+            (downloadDir?.exists() == false && download.type == type) || download.titleName.isBlank()
         }
     }
 
@@ -291,7 +301,6 @@ class DownloadsManager(private val context: Context) {
         val directory =
             baseDirectory?.findFolder(downloadedType.titleName)
                 ?.findFolder(downloadedType.chapterName)
-        downloadsList.removeAll { it.titleName == downloadedType.titleName && it.chapterName == downloadedType.chapterName }
         // Check if the directory exists and delete it recursively
         if (directory?.exists() == true) {
             val deleted = directory.delete()
@@ -318,7 +327,7 @@ class DownloadsManager(private val context: Context) {
             snackString("Directory does not exist")
         }
 
-        downloadsList.removeAll { it.type == type }
+        downloadsList.removeIf { it.type == type }
         saveDownloads()
     }
 
@@ -484,9 +493,8 @@ class DownloadsManager(private val context: Context) {
             val withoutSuffixMatch = list.find {
                 it.isDirectory && it.name?.findValidName()?.replace(Regex("\\s*\\(\\d+\\)$"), "").equals(baseNameWithoutSuffix, ignoreCase = true)
             }
-            if (withoutSuffixMatch != null) return withoutSuffixMatch
-
-            return list.find { it.isDirectory && it.name != null && validName.compareName(it.name!!) }
+            // no fuzzy match: "X Season 2" must not resolve to "X Season 3"
+            return withoutSuffixMatch
         }
 
         private const val RATIO_THRESHOLD = 95

@@ -8,6 +8,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -23,7 +26,9 @@ import ani.dantotsu.addons.download.DownloadAddonManager
 import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
 import ani.dantotsu.defaultHeaders
 import ani.dantotsu.download.DownloadedType
+import ani.dantotsu.download.FailedDownloads
 import ani.dantotsu.download.DownloadsManager
+import ani.dantotsu.download.DownloadsManager.Companion.findSubDirectory
 import ani.dantotsu.download.DownloadsManager.Companion.getSubDirectory
 import ani.dantotsu.download.anime.AnimeDownloaderService.AnimeDownloadTask.Companion.getTaskName
 import ani.dantotsu.download.findValidName
@@ -41,6 +46,7 @@ import ani.dantotsu.snackString
 import ani.dantotsu.toast
 import ani.dantotsu.util.Logger
 import ani.dantotsu.util.SizeFormatter
+import com.anggrayudi.storage.file.deleteRecursively
 import com.anggrayudi.storage.file.forceDelete
 import com.anggrayudi.storage.file.openOutputStream
 import com.google.gson.GsonBuilder
@@ -95,11 +101,6 @@ class AnimeDownloaderService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (ffExtension == null) {
-            toast(getString(R.string.download_addon_not_found))
-            stopSelf()
-            return
-        }
         notificationManager = NotificationManagerCompat.from(this)
         builder =
             NotificationCompat.Builder(this, Notifications.CHANNEL_DOWNLOADER_PROGRESS).apply {
@@ -109,13 +110,21 @@ class AnimeDownloaderService : Service() {
                 setOnlyAlertOnce(true)
                 setProgress(100, 0, false)
             }
+        if (ffExtension == null) {
+            // must call startForeground before stopping, the caller used startForegroundService
+            toast(getString(R.string.download_addon_not_found))
+            startForegroundNotification()
+            stopSelf()
+            return
+        }
         startForegroundNotification()
         ContextCompat.registerReceiver(
             this,
             cancelReceiver,
             IntentFilter(ACTION_CANCEL_DOWNLOAD),
-            ContextCompat.RECEIVER_EXPORTED
+            ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(wifiGuard)
     }
 
     private fun startForegroundNotification() {
@@ -138,11 +147,21 @@ class AnimeDownloaderService : Service() {
         AnimeServiceDataSingleton.isServiceRunning = false
         notificationManager.cancel(NOTIFICATION_ID)
         runCatching { unregisterReceiver(cancelReceiver) }
+        runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(wifiGuard) }
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15 caps dataSync services at 6h; stop cleanly instead of crashing
+        stopSelf()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        snackString("Download started")
         startForegroundNotification()
+        if (ffExtension == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        snackString("Download started")
         AnimeServiceDataSingleton.isServiceRunning = true
         startQueueProcessing()
         return START_NOT_STICKY
@@ -307,6 +326,7 @@ class AnimeDownloaderService : Service() {
                 }
 
                 val outputFile = prepareOutputFile(task, outputDir)
+                task.started = true
                 executeFfmpegDownload(task, outputFile, baseOutputDir, notifi)
 
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -489,6 +509,7 @@ class AnimeDownloaderService : Service() {
         Injekt.get<CrashlyticsInterface>().logException(
             Exception("Anime Download failed: ${getTaskName(task.title, task.episode)} url: ${task.video.file.url} title: ${task.title} episode: ${task.episode}")
         )
+        recordFailure(task, "Encoding failed")
         currentTasks.removeAll { it.getTaskName() == task.getTaskName() }
         broadcastDownloadFailed(task.episode, task.sourceMedia?.id)
     }
@@ -506,6 +527,7 @@ class AnimeDownloaderService : Service() {
         Injekt.get<CrashlyticsInterface>().logException(
             Exception("Anime Download failed: ${getTaskName(task.title, task.episode)} url: ${task.video.file.url} title: ${task.title} episode: ${task.episode}")
         )
+        recordFailure(task, "Encoding failed")
         currentTasks.removeAll { it.getTaskName() == task.getTaskName() }
         broadcastDownloadFailed(task.episode, task.sourceMedia?.id)
     }
@@ -515,17 +537,36 @@ class AnimeDownloaderService : Service() {
             task.cancelled = true
             Logger.log("Download cancelled: ${task.getTaskName()}")
         } else {
+            removePartialEpisode(task)
             Logger.log("Exception while downloading file: ${e.message}")
             snackString("Exception while downloading file: ${e.message}")
             e.printStackTrace()
             Injekt.get<CrashlyticsInterface>().logException(e)
             if (!task.cancelled) {
+                recordFailure(task, e.message ?: e.javaClass.simpleName)
                 broadcastDownloadFailed(task.episode, task.sourceMedia?.id)
             }
         }
     }
 
+    // Anime retry needs a fresh server pick, so only title and episode are kept.
+    private fun recordFailure(task: AnimeDownloadTask, error: String) {
+        val mediaId = task.sourceMedia?.id ?: return
+        FailedDownloads.add(
+            FailedDownloads.Entry(MediaType.ANIME, task.title, task.episode, mediaId, error = error.take(200))
+        )
+    }
+
+    // failed or cancelled: drop this episode's partial output so it is never imported as complete
+    private fun removePartialEpisode(task: AnimeDownloadTask) {
+        if (!task.started) return
+        runCatching {
+            findSubDirectory(this, MediaType.ANIME, task.title, task.episode)?.deleteRecursively(this, false)
+        }
+    }
+
     private fun cleanupTask(task: AnimeDownloadTask) {
+        if (task.cancelled) removePartialEpisode(task)
         if (task.cancelled && task.sessionId != -1L) {
             runCatching { ffExtension?.cancelDownload(task.sessionId) }
         }
@@ -548,6 +589,7 @@ class AnimeDownloaderService : Service() {
         }
         val downloadType = DownloadedType(task.title, task.episode, MediaType.ANIME)
         downloadsManager.addDownload(downloadType)
+        FailedDownloads.remove(MediaType.ANIME, task.title, task.episode)
         val size = downloadsManager.getSize(downloadType)
         currentTasks.removeAll { it.getTaskName() == task.getTaskName() }
         broadcastDownloadFinished(task.episode, task.sourceMedia?.id, size)
@@ -668,7 +710,7 @@ class AnimeDownloaderService : Service() {
             putExtra("mediaId", mediaId)
             putExtra("size", size)
         }
-        sendBroadcast(intent)
+        sendBroadcast(intent.setPackage(packageName))
     }
 
     private fun broadcastDownloadFailed(episodeNumber: String, mediaId: Int?) {
@@ -676,7 +718,7 @@ class AnimeDownloaderService : Service() {
             putExtra(AnimeWatchFragment.EXTRA_EPISODE_NUMBER, episodeNumber)
             putExtra("mediaId", mediaId)
         }
-        sendBroadcast(intent)
+        sendBroadcast(intent.setPackage(packageName))
     }
 
     private fun broadcastDownloadProgress(
@@ -693,7 +735,21 @@ class AnimeDownloaderService : Service() {
             putExtra(AnimeWatchFragment.EXTRA_DOWNLOADED_BYTES, downloadedBytes)
             putExtra(AnimeWatchFragment.EXTRA_ESTIMATED_TOTAL_BYTES, estimatedTotalBytes)
         }
-        sendBroadcast(intent)
+        sendBroadcast(intent.setPackage(packageName))
+    }
+
+    // Wi-Fi-only: cancel running tasks when the default network stops being Wi-Fi/ethernet
+    private val wifiGuard = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            val unmetered = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI_AWARE)
+            if (unmetered || !PrefManager.getVal<Boolean>(PrefName.DownloadWifiOnly)) return
+            val active = currentTasks.toList()
+            if (active.isEmpty()) return
+            active.forEach { cancelDownload(it.getTaskName()) }
+            serviceScope.launch(Dispatchers.Main) { snackString(getString(R.string.download_wifi_only_warning)) }
+        }
     }
 
     private val cancelReceiver = object : BroadcastReceiver() {
@@ -721,6 +777,9 @@ class AnimeDownloaderService : Service() {
         var sessionId: Long = -1,
         @Volatile var cancelled: Boolean = false
     ) {
+        // set once output is about to be written; guards partial cleanup so an older complete copy survives early failures
+        @Volatile var started: Boolean = false
+
         fun getTaskName(): String {
             return "${title.replace("/", "")}/${episode.replace("/", "")}"
         }
@@ -734,7 +793,7 @@ class AnimeDownloaderService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 1103
-        const val ACTION_CANCEL_DOWNLOAD = "action_cancel_download"
+        const val ACTION_CANCEL_DOWNLOAD = "ani.dantotsu.action_cancel_anime_download"
         const val EXTRA_TASK_NAME = "extra_task_name"
     }
 }
@@ -742,7 +801,7 @@ class AnimeDownloaderService : Service() {
 object AnimeServiceDataSingleton {
     var video: Video? = null
     var downloadQueue: Queue<AnimeDownloaderService.AnimeDownloadTask> = ConcurrentLinkedQueue()
-    val currentTasks = java.util.Collections.synchronizedList(mutableListOf<AnimeDownloaderService.AnimeDownloadTask>())
+    val currentTasks = java.util.concurrent.CopyOnWriteArrayList<AnimeDownloaderService.AnimeDownloadTask>()
     val progress = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     @Volatile
@@ -750,10 +809,10 @@ object AnimeServiceDataSingleton {
 }
 
 object AnimeDownloader{
-    private val activeDownloads = mutableMapOf<Int, MutableSet<String>>()
+    private val activeDownloads = java.util.concurrent.ConcurrentHashMap<Int, MutableSet<String>>()
 
     fun startDownload(mediaId: Int, episodeNumber: String) {
-        activeDownloads.getOrPut(mediaId) { mutableSetOf() }.add(episodeNumber)
+        activeDownloads.getOrPut(mediaId) { java.util.concurrent.ConcurrentHashMap.newKeySet<String>() }.add(episodeNumber)
     }
     fun stopDownload(mediaId: Int, episodeNumber: String) {
         activeDownloads[mediaId]?.remove(episodeNumber)

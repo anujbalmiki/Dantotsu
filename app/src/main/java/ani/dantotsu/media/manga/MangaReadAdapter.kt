@@ -115,6 +115,8 @@ class MangaReadAdapter(
 
         ui.showTorrent = false
         ui.showParty = false
+        ui.showDownloadManager = media.format != "LOCAL"
+        ui.onDownloadManager = { fragment.showDownloadManager() }
         // read at tap time: the source picked after this bind, not the one it was bound with
         ui.onNested = { showLayoutOptionsDialog(media.selected?.sourceIndex ?: source) }
 

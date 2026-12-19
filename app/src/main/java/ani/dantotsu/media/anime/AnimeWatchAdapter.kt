@@ -262,6 +262,9 @@ class AnimeWatchAdapter(
         ui.onTorrent = { fragment.openDirectTorrent() }
         ui.onTorrentLong = { toast(fragment.getString(R.string.play_via_torrent_magnet)) }
 
+        ui.showDownloadManager = media.format != "LOCAL"
+        ui.onDownloadManager = { fragment.showDownloadManager() }
+
         // Nested Button
         ui.onNested = { showNestedOptionsDialog(source) }
     }

@@ -102,6 +102,7 @@ class SourceHeaderUi(val subscribeView: ImageView) {
     var showParty by mutableStateOf(false)
     var partyActive by mutableStateOf(false)
     var showTorrent by mutableStateOf(false)
+    var showDownloadManager by mutableStateOf(false)
     var progressVisible by mutableStateOf(false)
     var continueText by mutableStateOf<String?>(null)
     var continueImageUrl by mutableStateOf<String?>(null)
@@ -127,6 +128,7 @@ class SourceHeaderUi(val subscribeView: ImageView) {
     var onTorrent: () -> Unit = {}
     var onTorrentLong: () -> Unit = {}
     var onNested: () -> Unit = {}
+    var onDownloadManager: () -> Unit = {}
     var onContinue: () -> Unit = {}
     var onChip: (Int) -> Unit = {}
     var onFaq: () -> Unit = {}
@@ -281,6 +283,12 @@ private fun ListTitleRow(ui: SourceHeaderUi, onBackground: Color) {
             Icon(
                 painterResource(R.drawable.ic_round_magnet_24), null, tint = onBackground,
                 modifier = Modifier.alpha(0.8f).combinedClickable(onClick = ui.onTorrent, onLongClick = ui.onTorrentLong).padding(MaterialTheme.padding.small),
+            )
+        }
+        if (ui.showDownloadManager) {
+            Icon(
+                painterResource(R.drawable.ic_download_24), null, tint = onBackground,
+                modifier = Modifier.alpha(0.8f).clickable { ui.onDownloadManager() }.padding(MaterialTheme.padding.small),
             )
         }
         Icon(

@@ -22,6 +22,7 @@ import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.LiveData
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
@@ -47,6 +48,8 @@ import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaDetailsActivity
 import ani.dantotsu.media.MediaDetailsViewModel
 import ani.dantotsu.media.MediaNameAdapter
+import ani.dantotsu.media.DownloadSelectionMode
+import ani.dantotsu.media.showDownloadManagerDialog
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.notifications.subscription.SubscriptionHelper
@@ -143,7 +146,7 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
                 requireContext(),
                 downloadStatusReceiver,
                 intentFilter,
-                ContextCompat.RECEIVER_EXPORTED
+                ContextCompat.RECEIVER_NOT_EXPORTED
             )
             isReceiverRegistered = true
         }
@@ -840,6 +843,94 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
         sheet.show(parentFragmentManager, "DirectTorrentBottomSheet")
     }
 
+    // ---- bulk selection ---------------------------------------------------------------------
+
+    private var episodeSelection: DownloadSelectionMode? = null
+
+    /** Long-pressing an episode row, or the Select entry in the options sheet, lands here. */
+    fun startEpisodeSelection(episodeNumber: String? = null) {
+        val existing = episodeSelection
+        if (existing != null) {
+            episodeNumber?.let { episodeAdapter.beginSelection(it) }
+            return
+        }
+        episodeAdapter.onSelectionChanged = { episodeSelection?.refresh() }
+        episodeAdapter.beginSelection(episodeNumber)
+        val mode = DownloadSelectionMode(episodeSelectionTarget)
+        if (mode.start()) episodeSelection = mode else episodeAdapter.endSelection()
+    }
+
+    /** Header download button: range in, download or delete out, or hand off to the toolbar. */
+    fun showDownloadManager() {
+        showDownloadManagerDialog(episodeSelectionTarget) { from, to ->
+            startEpisodeSelection()
+            episodeAdapter.selectNumberRange(from, to)
+        }
+    }
+
+    private val episodeSelectionTarget = object : DownloadSelectionMode.Target {
+        override val selectionActivity: AppCompatActivity?
+            get() = activity as? AppCompatActivity
+        override val selectedCount: Int
+            get() = episodeAdapter.selectedCount
+        override val selectedDownloadedCount: Int
+            get() = episodeAdapter.selectedEpisodes().count { isEpisodeDownloaded(it) }
+
+        override fun selectionNumberRange(): Pair<Float, Float>? = episodeAdapter.numberBounds()
+        override fun selectAllItems() = episodeAdapter.selectAll()
+        override fun selectNumberRange(from: Float, to: Float) =
+            episodeAdapter.selectNumberRange(from, to)
+
+        override fun selectDownloadedItems() = episodeAdapter.selectDownloaded()
+        override fun clearItemSelection() = episodeAdapter.endSelection()
+        override fun downloadSelectedItems() = downloadEpisodes(episodeAdapter.selectedEpisodes())
+        override fun deleteSelectedItems() = deleteEpisodes(episodeAdapter.selectedEpisodes())
+        override fun onSelectionModeFinished() {
+            episodeSelection = null
+        }
+    }
+
+    /** DownloadsManager is the only thing that knows what actually made it to disk. */
+    private fun isEpisodeDownloaded(episodeNumber: String): Boolean =
+        downloadManager.queryDownload(media.mainName(), episodeNumber, MediaType.ANIME)
+
+    private fun downloadEpisodes(episodes: List<String>) {
+        val pending = episodes.filter { !isEpisodeDownloaded(it) }
+        if (pending.isEmpty()) {
+            snackString(getString(R.string.nothing_to_download_in_selection))
+            return
+        }
+        snackString(
+            resources.getQuantityString(R.plurals.queued_for_download, pending.size, pending.size)
+        )
+        onAnimeEpisodesDownload(ArrayList(pending))
+    }
+
+    private fun deleteEpisodes(episodes: List<String>) {
+        if (episodes.none { isEpisodeDownloaded(it) }) {
+            snackString(getString(R.string.nothing_downloaded_in_selection))
+            return
+        }
+        downloadManager.removeDownloads(MediaType.ANIME, media.mainName(), episodes) { deleted, skipped ->
+            // Deleting hundreds of folders outlives the screen if the user backs out.
+            if (!isAdded) return@removeDownloads
+            val prefs = PrefManager.getAnimeDownloadPreferences().edit()
+            episodes.forEach { episodeNumber ->
+                prefs.remove(AnimeDownloaderService.AnimeDownloadTask.getTaskName(media.mainName(), episodeNumber))
+                episodeAdapter.deleteDownload(episodeNumber)
+            }
+            prefs.apply()
+            val done = resources.getQuantityString(R.plurals.deleted_downloads, deleted.size, deleted.size)
+            snackString(if (skipped == 0) done else "$done, ${getString(R.string.skipped_not_on_disk, skipped)}")
+            val isDownloadedSource = model.watchSources
+                ?.isDownloadedSource(media.selected?.sourceIndex ?: 0) == true
+            if (isDownloadedSource && deleted.isNotEmpty()) {
+                model.invalidateSource(media.selected?.sourceIndex ?: 0)
+                loadEpisodes(media.selected?.sourceIndex ?: 0, true)
+            }
+        }
+    }
+
     fun onAnimeEpisodesDownload(episodesToDownload: ArrayList<String>) {
         if (PrefManager.getVal<Boolean>(PrefName.DownloadWifiOnly) && !ani.dantotsu.isWifiConnected(requireContext())) {
             snackString(getString(R.string.download_wifi_only_warning))
@@ -882,7 +973,7 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
                 AnimeDownloaderService.AnimeDownloadTask.getTaskName(media.mainName(), i)
             )
         }
-        requireContext().sendBroadcast(cancelIntent)
+        requireContext().sendBroadcast(cancelIntent.setPackage(requireContext().packageName))
 
         // Remove partial files from the manager
         downloadManager.removeDownload(

@@ -25,6 +25,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
@@ -43,6 +44,9 @@ import ani.dantotsu.dp
 import ani.dantotsu.isOnline
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaDetailsActivity
+import ani.dantotsu.logError
+import ani.dantotsu.media.DownloadSelectionMode
+import ani.dantotsu.media.showDownloadManagerDialog
 import ani.dantotsu.media.MediaDetailsViewModel
 import ani.dantotsu.media.MediaNameAdapter
 import ani.dantotsu.media.MediaType
@@ -145,7 +149,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
                 requireContext(),
                 downloadStatusReceiver,
                 intentFilter,
-                ContextCompat.RECEIVER_EXPORTED
+                ContextCompat.RECEIVER_NOT_EXPORTED
             )
             isReceiverRegistered = true
         }
@@ -624,6 +628,115 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
         }
     }
 
+    // ---- bulk selection ---------------------------------------------------------------------
+
+    private var chapterSelection: DownloadSelectionMode? = null
+
+    /** Long-pressing a chapter row, or the Select entry in the options sheet, lands here. */
+    fun startChapterSelection(chapter: MangaChapter? = null) {
+        if (media.format == "LOCAL") return
+        val existing = chapterSelection
+        if (existing != null) {
+            chapter?.let { chapterAdapter.beginSelection(it) }
+            return
+        }
+        chapterAdapter.onSelectionChanged = { chapterSelection?.refresh() }
+        chapterAdapter.beginSelection(chapter)
+        val mode = DownloadSelectionMode(chapterSelectionTarget)
+        if (mode.start()) chapterSelection = mode else chapterAdapter.endSelection()
+    }
+
+    /** Header download button: range in, download or delete out, or hand off to the toolbar. */
+    fun showDownloadManager() {
+        if (media.format == "LOCAL") return
+        showDownloadManagerDialog(chapterSelectionTarget) { from, to ->
+            startChapterSelection()
+            chapterAdapter.selectNumberRange(from, to)
+        }
+    }
+
+    private val chapterSelectionTarget = object : DownloadSelectionMode.Target {
+        override val selectionActivity: AppCompatActivity?
+            get() = activity as? AppCompatActivity
+        override val selectedCount: Int
+            get() = chapterAdapter.selectedCount
+        override val selectedDownloadedCount: Int
+            get() = chapterAdapter.selectedChapters().count { isChapterDownloaded(it) }
+
+        override fun selectionNumberRange(): Pair<Float, Float>? = chapterAdapter.numberBounds()
+        override fun selectAllItems() = chapterAdapter.selectAll()
+        override fun selectNumberRange(from: Float, to: Float) =
+            chapterAdapter.selectNumberRange(from, to)
+
+        override fun selectDownloadedItems() = chapterAdapter.selectDownloaded()
+        override fun clearItemSelection() = chapterAdapter.endSelection()
+        override fun downloadSelectedItems() = downloadChapters(chapterAdapter.selectedChapters())
+        override fun deleteSelectedItems() = deleteChapters(chapterAdapter.selectedChapters())
+        override fun onSelectionModeFinished() {
+            chapterSelection = null
+        }
+    }
+
+    /**
+     * DownloadsManager is the only thing that knows what is actually on disk. The adapter's
+     * in-memory set is keyed differently and misses whenever the scanlator string does not match.
+     */
+    private fun isChapterDownloaded(chapter: MangaChapter): Boolean =
+        downloadManager.queryDownload(media.mainName(), chapter.number, MediaType.MANGA)
+
+    private fun downloadChapters(chapters: List<MangaChapter>) {
+        val pending = chapters.filter {
+            !isChapterDownloaded(it) && !chapterAdapter.isDownloading(it.uniqueNumber())
+        }
+        if (pending.isEmpty()) {
+            snackString(getString(R.string.nothing_to_download_in_selection))
+            return
+        }
+        snackString(
+            resources.getQuantityString(R.plurals.queued_for_download, pending.size, pending.size)
+        )
+        viewLifecycleOwner.lifecycleScope.launch {
+            for (chapter in pending) {
+                try {
+                    onMangaChapterDownloadClick(chapter)
+                    delay(2000)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logError(e)
+                }
+            }
+        }
+    }
+
+    private fun deleteChapters(chapters: List<MangaChapter>) {
+        if (chapters.none { isChapterDownloaded(it) }) {
+            snackString(getString(R.string.nothing_downloaded_in_selection))
+            return
+        }
+        downloadManager.removeDownloads(
+            MediaType.MANGA,
+            media.mainName(),
+            chapters.map { it.number }
+        ) { deleted, skipped ->
+            // Deleting hundreds of folders outlives the screen if the user backs out.
+            if (!isAdded) return@removeDownloads
+            chapters.forEach { chapterAdapter.deleteDownload(it) }
+            snackString(deletedMessage(deleted.size, skipped))
+            val isOffline = model.mangaReadSources
+                ?.get(media.selected?.sourceIndex ?: 0) is OfflineMangaParser
+            if (isOffline && deleted.isNotEmpty()) {
+                model.invalidateMangaSource(media.selected?.sourceIndex ?: 0)
+                loadChapters(media.selected?.sourceIndex ?: 0, true)
+            }
+        }
+    }
+
+    private fun deletedMessage(deleted: Int, skipped: Int): String {
+        val done = resources.getQuantityString(R.plurals.deleted_downloads, deleted, deleted)
+        return if (skipped == 0) done else "$done, ${getString(R.string.skipped_not_on_disk, skipped)}"
+    }
+
     fun onMangaChapterDownloadClick(i: MangaChapter) {
         val act = activity ?: return
         if (!isNotificationPermissionGranted()) {
@@ -658,7 +771,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
             return
         }
         val uniqueNum = i.uniqueNumber()
-        if (chapterAdapter.isDownloading(uniqueNum) || chapterAdapter.isDownloaded(uniqueNum)) {
+        if (chapterAdapter.isDownloading(uniqueNum) || isChapterDownloaded(i)) {
             return
         }
         chapterAdapter.startDownload(uniqueNum)
@@ -686,7 +799,10 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
             imageData = images,
             sourceMedia = media,
             retries = 25,
-            simultaneousDownloads = 2
+            simultaneousDownloads = 2,
+            chapterUrl = chapter.sChapter.url,
+            sourceName = parser.name,
+            sourceLang = parser.sourceLanguage,
         )
 
         val isAlreadyQueued = MangaServiceDataSingleton.downloadQueue.any {
@@ -736,9 +852,9 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
     fun onMangaChapterStopDownloadClick(i: MangaChapter) {
         val cancelIntent = Intent().apply {
             action = MangaDownloaderService.ACTION_CANCEL_DOWNLOAD
-            putExtra(MangaDownloaderService.EXTRA_CHAPTER, i.number)
+            putExtra(MangaDownloaderService.EXTRA_TASK_KEY, MangaDownloaderService.downloadKey(media.mainName(), i.number))
         }
-        requireContext().sendBroadcast(cancelIntent)
+        requireContext().sendBroadcast(cancelIntent.setPackage(requireContext().packageName))
 
         // Remove the download from the manager and update the UI
         downloadManager.removeDownload(

@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ani.dantotsu.R
 import ani.dantotsu.download.DownloadsManager
+import ani.dantotsu.download.FailedDownloads
 import ani.dantotsu.download.anime.AnimeDownloaderService
 import ani.dantotsu.download.anime.AnimeServiceDataSingleton
 import ani.dantotsu.download.manga.MangaDownloaderService
@@ -108,7 +109,7 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
         updateJob = null
     }
 
-    private fun refreshUI() {
+    fun refreshUI() {
         items = getDownloadsListItems(getSelectedMediaType())
     }
 
@@ -158,6 +159,13 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
                 }
                 DownloadsListItem.QueueItemWrapper(item, progress)
             })
+        }
+
+        // Failed downloads of this type, kept across restarts
+        val failed = FailedDownloads.all().filter { it.type == type }
+        if (failed.isNotEmpty()) {
+            listItems.add(DownloadsListItem.FailedHeader(failed.size, type == MediaType.MANGA))
+            listItems.addAll(failed.map { DownloadsListItem.Failed(it) })
         }
 
         // 2. Downloaded Media Items (CRUD & Insights)
@@ -258,19 +266,19 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
                 val intent = Intent(AnimeDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
                     putExtra(AnimeDownloaderService.EXTRA_TASK_NAME, item.uniqueId)
                 }
-                app.sendBroadcast(intent)
+                app.sendBroadcast(intent.setPackage(app.packageName))
             }
             is QueueItem.Manga -> {
                 val intent = Intent(MangaDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
-                    putExtra(MangaDownloaderService.EXTRA_CHAPTER, item.uniqueId)
+                    putExtra(MangaDownloaderService.EXTRA_TASK_KEY, item.uniqueId)
                 }
-                app.sendBroadcast(intent)
+                app.sendBroadcast(intent.setPackage(app.packageName))
             }
             is QueueItem.Novel -> {
                 val intent = Intent(NovelDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
-                    putExtra(NovelDownloaderService.EXTRA_CHAPTER, item.uniqueId)
+                    putExtra(NovelDownloaderService.EXTRA_TASK_KEY, item.uniqueId)
                 }
-                app.sendBroadcast(intent)
+                app.sendBroadcast(intent.setPackage(app.packageName))
             }
         }
         startUpdating()
@@ -288,23 +296,23 @@ class DownloadQueueViewModel(private val app: Application) : AndroidViewModel(ap
             val intent = Intent(AnimeDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
                 putExtra(AnimeDownloaderService.EXTRA_TASK_NAME, task.getTaskName())
             }
-            app.sendBroadcast(intent)
+            app.sendBroadcast(intent.setPackage(app.packageName))
         }
 
         val mangaActive = MangaServiceDataSingleton.currentTasks.toList()
         for (task in mangaActive) {
             val intent = Intent(MangaDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
-                putExtra(MangaDownloaderService.EXTRA_CHAPTER, task.chapter)
+                putExtra(MangaDownloaderService.EXTRA_TASK_KEY, MangaDownloaderService.downloadKey(task.title, task.chapter))
             }
-            app.sendBroadcast(intent)
+            app.sendBroadcast(intent.setPackage(app.packageName))
         }
 
         val novelActive = NovelServiceDataSingleton.currentTasks.toList()
         for (task in novelActive) {
             val intent = Intent(NovelDownloaderService.ACTION_CANCEL_DOWNLOAD).apply {
-                putExtra(NovelDownloaderService.EXTRA_CHAPTER, task.chapter)
+                putExtra(NovelDownloaderService.EXTRA_TASK_KEY, NovelDownloaderService.downloadKey(task.title, task.chapter))
             }
-            app.sendBroadcast(intent)
+            app.sendBroadcast(intent.setPackage(app.packageName))
         }
 
         startUpdating()

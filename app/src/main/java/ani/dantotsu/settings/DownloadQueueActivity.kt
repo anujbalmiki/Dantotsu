@@ -54,6 +54,9 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.R
 import ani.dantotsu.download.DownloadsManager
+import ani.dantotsu.download.FailedDownloads
+import ani.dantotsu.media.MediaDetailsActivity
+import ani.dantotsu.snackString
 import ani.dantotsu.download.anime.AnimeDownloaderService
 import ani.dantotsu.download.anime.AnimeServiceDataSingleton
 import ani.dantotsu.download.manga.MangaDownloaderService
@@ -195,6 +198,8 @@ class DownloadQueueActivity : AppCompatActivity() {
         is DownloadsListItem.Header -> "h:$title"
         is DownloadsListItem.QueueItemWrapper -> "q:${queueItem.type}:${queueItem.uniqueId}"
         is DownloadsListItem.DownloadedMediaItem -> "m:$type:$title"
+        is DownloadsListItem.FailedHeader -> "fh"
+        is DownloadsListItem.Failed -> "f:${entry.type}:${entry.title}:${entry.item}"
     }
 
     @Composable
@@ -207,6 +212,29 @@ class DownloadQueueActivity : AppCompatActivity() {
             )
             return
         }
+        if (item is DownloadsListItem.FailedHeader) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${stringResource(R.string.failed_downloads_header)} (${item.count})", color = MaterialTheme.colorScheme.error,
+                    style = TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                    modifier = Modifier.weight(1f),
+                )
+                if (item.canRetryAll) {
+                    Text(
+                        stringResource(R.string.retry_all), color = MaterialTheme.colorScheme.primary,
+                        style = TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { retryAllFailed() }.padding(8.dp),
+                    )
+                }
+                Text(
+                    stringResource(R.string.clear_failed), color = MaterialTheme.colorScheme.error,
+                    style = TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { FailedDownloads.clear(); viewModel.refreshUI() }.padding(8.dp),
+                )
+            }
+            return
+        }
+        var onRetry: (() -> Unit)? = null
         val title: String
         val subtitle: String
         val progress: Int?
@@ -233,6 +261,15 @@ class DownloadQueueActivity : AppCompatActivity() {
                 showProgress = false
                 actionIcon = R.drawable.ic_round_delete_24
                 onAction = { showDeleteMediaDialog(item.title, item.type) }
+            }
+            is DownloadsListItem.Failed -> {
+                title = item.entry.title
+                subtitle = "${item.entry.item} • ${item.entry.error}"
+                progress = null
+                showProgress = false
+                actionIcon = R.drawable.ic_circle_cancel
+                onAction = { FailedDownloads.remove(item.entry.type, item.entry.title, item.entry.item); viewModel.refreshUI() }
+                onRetry = { retryFailed(item.entry) }
             }
             else -> return
         }
@@ -271,6 +308,12 @@ class DownloadQueueActivity : AppCompatActivity() {
                         }
                     }
                 }
+                onRetry?.let { retry ->
+                    Icon(
+                        painterResource(R.drawable.ic_round_refresh_24), null, tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(40.dp).clickable(onClick = retry).padding(MaterialTheme.padding.small),
+                    )
+                }
                 Icon(
                     painterResource(actionIcon), null, tint = if (actionIcon == R.drawable.ic_circle_cancel) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(40.dp).clickable(onClick = onAction).padding(MaterialTheme.padding.small),
@@ -287,6 +330,36 @@ class DownloadQueueActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         viewModel.stopUpdating()
+    }
+
+    // Manga re-resolves pages and requeues; anything else (or any failure) opens the title page.
+    private fun retryFailed(entry: FailedDownloads.Entry) {
+        lifecycleScope.launch {
+            val queued = entry.type == MediaType.MANGA && try {
+                withContext(Dispatchers.IO) { FailedDownloads.retryManga(applicationContext, entry) }
+            } catch (_: Exception) {
+                false
+            }
+            if (!queued) {
+                snackString(R.string.retry_opened_title)
+                startActivity(Intent(this@DownloadQueueActivity, MediaDetailsActivity::class.java).putExtra("mediaId", entry.mediaId))
+            }
+            viewModel.refreshUI()
+        }
+    }
+
+    private fun retryAllFailed() {
+        val type = viewModel.getSelectedMediaType()
+        lifecycleScope.launch {
+            // entries that cannot be re-resolved stay in the list for a per-item retry
+            for (entry in FailedDownloads.all().filter { it.type == type }) {
+                try {
+                    withContext(Dispatchers.IO) { FailedDownloads.retryManga(applicationContext, entry) }
+                } catch (_: Exception) {
+                }
+            }
+            viewModel.refreshUI()
+        }
     }
 
     private fun showDeleteMediaDialog(title: String, type: MediaType) {
@@ -322,7 +395,7 @@ sealed class QueueItem {
         override val title: String get() = task.title
         override val subTitle: String get() = task.chapter
         override val type: String get() = "Manga"
-        override val uniqueId: String get() = task.chapter
+        override val uniqueId: String get() = MangaDownloaderService.downloadKey(task.title, task.chapter)
         override val mediaType: MediaType get() = MediaType.MANGA
     }
 
@@ -330,7 +403,7 @@ sealed class QueueItem {
         override val title: String get() = task.title
         override val subTitle: String get() = task.chapter
         override val type: String get() = "Novel"
-        override val uniqueId: String get() = task.chapter
+        override val uniqueId: String get() = NovelDownloaderService.downloadKey(task.title, task.chapter)
         override val mediaType: MediaType get() = MediaType.NOVEL
     }
 }
@@ -338,6 +411,8 @@ sealed class QueueItem {
 sealed class DownloadsListItem {
     data class Header(val title: String) : DownloadsListItem()
     data class QueueItemWrapper(val queueItem: QueueItem, val progress: Int?) : DownloadsListItem()
+    data class FailedHeader(val count: Int, val canRetryAll: Boolean) : DownloadsListItem()
+    data class Failed(val entry: FailedDownloads.Entry) : DownloadsListItem()
     data class DownloadedMediaItem(
         val title: String,
         val type: MediaType,
