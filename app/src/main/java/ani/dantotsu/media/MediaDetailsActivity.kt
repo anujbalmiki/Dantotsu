@@ -65,6 +65,8 @@ import ani.dantotsu.media.anime.player.PlayerSubtitleManager
 import ani.dantotsu.others.Xubtitle
 import ani.dantotsu.settings.PlayerSettingsActivity
 import ani.dantotsu.media.comments.CommentsFragment
+import ani.dantotsu.media.extension.checkExtensionTitleOnAniList
+import ani.dantotsu.media.extension.setupExtensionTitle
 import ani.dantotsu.snackString
 import ani.dantotsu.parsers.StreamTypeDetector
 import ani.dantotsu.parsers.Video
@@ -207,6 +209,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
 
         setupMediaHeader(bannerAnimations)
         setupAddToListButton(rescueMode)
+        if (media.id < 0 && savedInstanceState == null) checkExtensionTitleOnAniList(media.id)
         setupMediaObservers(rescueMode, bannerAnimations, isDownload)
         setupViewPagerAndTabs(rescueMode, isDownload)
         setupRefreshObserver()
@@ -362,7 +365,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
     }
 
     private fun createFavButton(targetMedia: Media, rescueMode: Boolean): PopImageButton? {
-        return if (Anilist.userid != null && !rescueMode && MediaServiceType.anilistFeatures()) {
+        return if (Anilist.userid != null && !rescueMode && MediaServiceType.anilistFeatures() && targetMedia.id >= 0) {
             if (targetMedia.isFav) {
                 binding.mediaFav.setImageDrawable(
                     AppCompatResources.getDrawable(this, R.drawable.ic_round_favorite_24)
@@ -456,6 +459,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
             binding.mediaAddToList.setText(R.string.add_list)
         }
         updateMediaTotalText()
+        if (media.id < 0) binding.mediaAddToList.setText(R.string.not_on_anilist)
         updateBigScreenHeader()
     }
 
@@ -471,6 +475,10 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
 
     private fun setupAddToListButton(rescueMode: Boolean) {
         updateMediaProgressUi(rescueMode)
+        if (media.id < 0) {
+            setupExtensionTitle(media.id, binding.mediaAddToList)
+            return
+        }
         binding.mediaAddToList.setOnClickListener {
             val signIn = listSignInMessage(rescueMode)
             if (signIn != null) snackString(signIn)
@@ -592,7 +600,8 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
         adult = media.isAdult
         setupViewPagerAdapter(viewPager)
 
-        val commentsEnabled = commentsAvailable()
+        // Comments are keyed by AniList id, so titles opened from an extension have none.
+        val commentsEnabled = commentsAvailable() && media.id >= 0
         selected = if (!commentsEnabled && media.selected!!.window == 2) 1 else media.selected!!.window
         binding.mediaTitle.translationX = -screenWidth
 

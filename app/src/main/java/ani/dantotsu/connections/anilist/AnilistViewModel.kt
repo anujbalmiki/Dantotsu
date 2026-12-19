@@ -3,6 +3,7 @@ package ani.dantotsu.connections.anilist
 import android.content.Context
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LiveData
+import androidx.lifecycle.MediatorLiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
@@ -18,6 +19,7 @@ import ani.dantotsu.connections.mal.MAL
 import ani.dantotsu.connections.mangabaka.MangaBaka
 import ani.dantotsu.connections.mal.MalAnimeNode
 import ani.dantotsu.media.Media
+import ani.dantotsu.media.extension.ExtensionTitles
 import ani.dantotsu.media.Character
 import ani.dantotsu.media.Studio
 import ani.dantotsu.media.Author
@@ -69,7 +71,28 @@ class AnilistHomeViewModel : ViewModel() {
     private val animeContinue: MutableLiveData<ArrayList<Media>> =
         MutableLiveData<ArrayList<Media>>(null)
 
-    fun getAnimeContinue(): LiveData<ArrayList<Media>> = animeContinue
+    /**
+     * AniList's lists already carry titles opened from an extension (see AnilistQueries); the other
+     * services' lists get them added here, newest first.
+     */
+    private fun withExtensionTitles(src: LiveData<ArrayList<Media>>, anime: Boolean) =
+        MediatorLiveData<ArrayList<Media>>().apply {
+            addSource(src) { list ->
+                value = if (list == null || MediaServiceType.current() == MediaServiceType.ANILIST) list else {
+                    @Suppress("UNCHECKED_CAST")
+                    val opened = PrefManager.getNullableCustomVal(
+                        if (anime) "continueAnimeList" else "continueMangaList", listOf<Int>(), List::class.java
+                    ) as List<Int>
+                    val own = ExtensionTitles.continuing(anime, opened).sortedByDescending { it.lastOpened }
+                        .map { ExtensionTitles.media(it).apply { cameFromContinue = true } }
+                    ArrayList(own + list)
+                }
+            }
+        }
+
+    private val animeContinueOut = withExtensionTitles(animeContinue, true)
+
+    fun getAnimeContinue(): LiveData<ArrayList<Media>> = animeContinueOut
 
     private val animeFav: MutableLiveData<ArrayList<Media>> =
         MutableLiveData<ArrayList<Media>>(null)
@@ -84,7 +107,9 @@ class AnilistHomeViewModel : ViewModel() {
     private val mangaContinue: MutableLiveData<ArrayList<Media>> =
         MutableLiveData<ArrayList<Media>>(null)
 
-    fun getMangaContinue(): LiveData<ArrayList<Media>> = mangaContinue
+    private val mangaContinueOut = withExtensionTitles(mangaContinue, false)
+
+    fun getMangaContinue(): LiveData<ArrayList<Media>> = mangaContinueOut
 
     private val mangaFav: MutableLiveData<ArrayList<Media>> =
         MutableLiveData<ArrayList<Media>>(null)

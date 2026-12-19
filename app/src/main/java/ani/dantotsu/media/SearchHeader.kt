@@ -98,6 +98,8 @@ class SearchHeaderUi(val historyList: RecyclerView) {
     var onQueryChanged: (String) -> Unit = {}
     var onSearch: () -> Unit = {}
     var onImageSearch: () -> Unit = {}
+    var showSources by mutableStateOf(false)
+    var onSources: () -> Unit = {}
     var onClearHistory: () -> Unit = {}
     var onFilter: () -> Unit = {}
     var onSort: (Int) -> Unit = {}
@@ -221,6 +223,10 @@ private fun CheckRow(ui: SearchHeaderUi) {
 @Composable
 private fun ActionRow(ui: SearchHeaderUi) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (ui.historyMode && ui.showSources) {
+            PillButton(R.drawable.ic_extension, stringResource(R.string.sources), ui.onSources)
+            Box(Modifier.size(8.dp))
+        }
         if (ui.historyMode && ui.showImageSearch) {
             PillButton(R.drawable.ic_round_search_24, stringResource(R.string.image), ui.onImageSearch)
             Box(Modifier.size(8.dp))

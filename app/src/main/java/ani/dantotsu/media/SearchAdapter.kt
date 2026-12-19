@@ -5,6 +5,7 @@ import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.AnilistSearch.SearchType
 import ani.dantotsu.connections.anilist.AniMangaSearchResults.SearchChip
+import ani.dantotsu.media.extension.ExtensionSearchActivity
 import ani.dantotsu.openLinkInBrowser
 import ani.dantotsu.others.imagesearch.ImageSearchActivity
 import ani.dantotsu.settings.saving.PrefManager
@@ -85,6 +86,16 @@ class SearchAdapter(private val activity: SearchActivity, private val type: Sear
         }
         ui.showImageSearch = activity.aniMangaResult.type == "ANIME"
         ui.onImageSearch = { activity.startActivity(Intent(activity, ImageSearchActivity::class.java)) }
+        // Search an extension directly, for titles AniList does not have.
+        val mediaType = activity.aniMangaResult.type
+        ui.showSources = mediaType == "ANIME" || mediaType == "MANGA"
+        ui.onSources = {
+            activity.startActivity(
+                Intent(activity, ExtensionSearchActivity::class.java)
+                    .putExtra(ExtensionSearchActivity.EXTRA_TYPE, mediaType)
+                    .putExtra(ExtensionSearchActivity.EXTRA_QUERY, ui.queryText)
+            )
+        }
         updateClearHistoryVisibility()
     }
 

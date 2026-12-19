@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import ani.dantotsu.ui.theme.DantotsuTheme
+import eu.kanade.tachiyomi.extension.ExtensionUpdateWorker
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
@@ -109,6 +110,9 @@ object ExtensionsScreen : SettingsScreen("extensions", R.string.extensions, R.dr
             ),
             switchRow(PrefName.SkipExtensionIcons, R.string.skip_loading_extension_icons,
                 R.string.skip_loading_extension_icons_desc, R.drawable.ic_round_no_icon_24),
+            switchRow(PrefName.ExtensionUpdateCheck, R.string.extension_update_check,
+                R.string.extension_update_check_desc, R.drawable.ic_round_sync_24,
+                onChange = { host, enabled -> ExtensionUpdateWorker.schedule(host.activity, enabled) }),
             switchRow(PrefName.NSFWExtension, R.string.NSFWExtention, R.string.NSFWExtention_desc,
                 R.drawable.ic_round_nsfw_24),
             actionRow("extension_test", R.string.extension_test, R.string.extension_test_desc,

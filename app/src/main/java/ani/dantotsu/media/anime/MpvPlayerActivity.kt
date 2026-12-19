@@ -64,6 +64,7 @@ import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.FileUrl
 import ani.dantotsu.NoPaddingArrayAdapter
 import ani.dantotsu.R
+import ani.dantotsu.Refresh
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
 import ani.dantotsu.connections.subtitles.OpenSubRestItem
@@ -1563,6 +1564,8 @@ class MpvPlayerActivity : AppCompatActivity() {
         if (list.contains(media.id)) list.remove(media.id)
         list.add(media.id)
         PrefManager.setCustomVal("continueAnimeList", list)
+        // Home's Continue Watching lists titles opened from an extension once they are watched.
+        if (media.id < 0) Refresh.activity[1]?.postValue(true)
     }
 
     private fun isForcedOrSignsSubtitle(language: String): Boolean {
