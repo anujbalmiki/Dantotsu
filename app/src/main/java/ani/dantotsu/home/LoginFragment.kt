@@ -202,7 +202,7 @@ class LoginFragment : Fragment() {
             setCustomView(dialogView)
             setPosButton(R.string.ok) {
                 if (box.text.isNotBlank()) {
-                    box.text.trim().toCharArray(password)
+                    box.text.trim().take(16).toCharArray(password)
                     callback(password)
                 } else {
                     toast("Password cannot be empty")

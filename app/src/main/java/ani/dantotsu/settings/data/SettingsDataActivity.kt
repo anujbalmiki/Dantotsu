@@ -349,7 +349,7 @@ object DataScreen : SettingsScreen(
                 onClick = { host, _ ->
                     val context = host.activity
                     StoragePermissions.downloadsPermission(context)
-                    val exportableLocations = Location.entries.filter { it.exportable }
+                    val exportableLocations = Location.entries.filter { it.exportable && it != Location.Protected }
                     val timestampStr = ani.dantotsu.util.formatNow("yyyy-MM-dd_HH-mm")
                     savePrefsToDownloads(
                         "Dantotsu_${timestampStr}",

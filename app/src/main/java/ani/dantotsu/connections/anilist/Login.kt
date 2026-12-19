@@ -2,10 +2,9 @@ package ani.dantotsu.connections.anilist
 
 import android.net.Uri
 import android.os.Bundle
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import ani.dantotsu.logError
-import ani.dantotsu.settings.saving.PrefManager
-import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.startMainActivity
 import ani.dantotsu.themes.ThemeManager
 
@@ -15,19 +14,37 @@ class Login : AppCompatActivity() {
 
         ThemeManager(this).applyTheme()
         val data: Uri? = intent?.data
-        try {
+        val token = try {
             val rawQuery = data?.encodedFragment ?: data?.encodedQuery
-            val parsedToken = rawQuery
+            rawQuery
                 ?.let { Uri.parse("https://localhost?$it").getQueryParameter("access_token") }
                 ?.takeIf { it.isNotBlank() }
                 ?: Regex("""(?<=access_token=)[^&]+""").find(data?.toString().orEmpty())?.value
-            if (!parsedToken.isNullOrBlank()) {
-                Anilist.saveToken(parsedToken)
-            }
         } catch (e: Exception) {
             logError(e)
+            null
         }
-        startMainActivity(this)
-        finish()
+        if (token.isNullOrBlank()) {
+            startMainActivity(this)
+            finish()
+            return
+        }
+        fun save() {
+            Anilist.saveToken(token)
+            startMainActivity(this)
+            finish()
+        }
+        // AniList doesn't echo `state`, so confirm before an external link replaces a live login
+        if (Anilist.token.isNullOrEmpty()) {
+            save()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Replace AniList login?")
+                .setMessage("A link is trying to sign you in to a different AniList account. Only continue if you started this login.")
+                .setCancelable(false)
+                .setPositiveButton("Replace") { _, _ -> save() }
+                .setNegativeButton("Cancel") { _, _ -> startMainActivity(this); finish() }
+                .show()
+        }
     }
 }

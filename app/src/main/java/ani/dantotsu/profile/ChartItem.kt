@@ -58,15 +58,24 @@ class ChartItem(
 /** The statistics chart list: one titled chart card per [ChartItem]. */
 class ChartListAdapter : RecyclerView.Adapter<ComposeItemHolder>() {
     private val items = mutableListOf<ChartItem>()
+    private var local = false
 
     fun add(item: ChartItem) {
         items.add(item)
-        notifyItemInserted(items.size - 1)
+        notifyItemInserted(items.size - 1 + if (local) 1 else 0)
+    }
+
+    /** Pins the "This device" card above the charts. */
+    @android.annotation.SuppressLint("NotifyDataSetChanged")
+    fun addLocalStats() {
+        local = true
+        notifyDataSetChanged()
     }
 
     @android.annotation.SuppressLint("NotifyDataSetChanged")
     fun clear() {
         items.clear()
+        local = false
         notifyDataSetChanged()
     }
 
@@ -74,11 +83,15 @@ class ChartListAdapter : RecyclerView.Adapter<ComposeItemHolder>() {
         ComposeItemHolder.create(parent).also { it.setIsRecyclable(false) }
 
     override fun onBindViewHolder(holder: ComposeItemHolder, position: Int) {
-        val item = items[position]
+        if (local && position == 0) {
+            holder.show { LocalStatsCard() }
+            return
+        }
+        val item = items[position - if (local) 1 else 0]
         holder.show { ChartCard(item) }
     }
 
-    override fun getItemCount(): Int = items.size
+    override fun getItemCount(): Int = items.size + if (local) 1 else 0
 }
 
 @Composable
