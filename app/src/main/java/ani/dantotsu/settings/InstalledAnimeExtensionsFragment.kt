@@ -135,6 +135,13 @@ class InstalledAnimeExtensionsFragment : BaseInstalledExtensionsFragment(), Sear
                 binding.setUpdateAll(extensions.count { it.hasUpdate }) {
                     animeExtensionManager.installedExtensionsFlow.value.filter { it.hasUpdate }
                         .forEach { update(it.pkgName) { animeExtensionManager.updateExtension(it) } }
+                    lifecycleScope.launch {
+                        MangayomiExtensions.installed.value.filter { MangayomiExtensions.hasUpdate(it) }
+                            .forEach { src ->
+                                MangayomiExtensions.available.value.find { it.pkgName == src.pkgName }
+                                    ?.let { MangayomiExtensions.install(it) }
+                            }
+                    }
                 }
             }
         }

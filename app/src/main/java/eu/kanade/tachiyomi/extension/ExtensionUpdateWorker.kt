@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import ani.dantotsu.parsers.mangayomi.MangayomiExtensions
 import ani.dantotsu.parsers.novel.NovelExtension
 import ani.dantotsu.parsers.novel.NovelExtensionManager
 import ani.dantotsu.settings.saving.PrefManager
@@ -37,12 +38,13 @@ class ExtensionUpdateWorker(appContext: Context, params: WorkerParameters) :
             manga.awaitInitialized()
             // NovelExtensionManager has no suspend wait, only a flag.
             withTimeoutOrNull(30_000) { while (!novel.isInitialized) delay(250) }
-            anime.findAvailableExtensions()
+            anime.findAvailableExtensions() // also refreshes the JS (Mangayomi) sources
             manga.findAvailableExtensions()
             novel.findAvailableExtensions()
 
             val names = anime.installedExtensionsFlow.value.filter { it.hasUpdate }.map { it.name } +
                 manga.installedExtensionsFlow.value.filter { it.hasUpdate }.map { it.name } +
+                MangayomiExtensions.installed.value.filter { MangayomiExtensions.hasUpdate(it) }.map { it.name } +
                 novel.allInstalledExtensionsFlow.first().filter { it.updatable() }.map { it.name }
             if (names.isNotEmpty()) ExtensionUpdateNotifier(applicationContext).promptUpdates(names.distinct())
             Result.success()
