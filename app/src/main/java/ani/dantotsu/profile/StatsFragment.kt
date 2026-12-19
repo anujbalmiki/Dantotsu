@@ -207,6 +207,7 @@ class StatsFragment :
         loading = true
         recycler.visibility = View.GONE
         adapter.clear()
+        adapter.add(LocalStatsItem())
         loadFormatChart(anime)
         loadScoreChart(anime)
         loadStatusChart(anime)

@@ -629,6 +629,7 @@ class MpvPlayerActivity : AppCompatActivity() {
     private fun updatePlayingUi(isPlaying: Boolean) {
         if (isPlayerPlaying == isPlaying) return
         isPlayerPlaying = isPlaying
+        ani.dantotsu.profile.LocalStats.track(true, media.id, media.mainName(), isPlaying)
         playerView.keepScreenOn = isPlaying
         (exoPlay.drawable as? Animatable)?.start()
         if (!isDestroyed) {
@@ -2386,6 +2387,7 @@ class MpvPlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        ani.dantotsu.profile.LocalStats.pause()
         orientationListener?.disable()
         if (playerManager.isInitialized && !isInPipMode()) {
             wasPlayingOnPause = playerManager.mpvView.playWhenReady

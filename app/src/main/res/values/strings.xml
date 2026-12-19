@@ -1832,4 +1832,11 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="tv_sign_in_steps">1. On your phone, scan this code with the camera, or open Dantotsu, Settings, Common, TV remote and type the address below.\n2. Check that both show the same code and allow it.\n3. On the phone, tap Send sign-ins to the TV.</string>
     <string name="tv_sign_in_address">Address: %1$s</string>
     <string name="tv_sign_in_offline">Connect the TV to the same network as your phone to sign in this way.</string>
+    <!-- stats -->
+    <string name="stats_this_device">This device</string>
+    <string name="stats_watching">Watching</string>
+    <string name="stats_reading">Reading</string>
+    <string name="stats_line">%1$s: today %2$s, 7 days %3$s, 30 days %4$s, all time %5$s</string>
+    <string name="stats_top_titles">Top titles</string>
+    <string name="stats_none">Nothing tracked yet</string>
 </resources>

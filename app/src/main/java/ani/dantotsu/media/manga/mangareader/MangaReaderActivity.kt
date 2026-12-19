@@ -211,6 +211,7 @@ class MangaReaderActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        ani.dantotsu.profile.LocalStats.pause()
         if (autoScrollHelper.isRunning) {
             autoScrollHelper.stop()
         }
@@ -218,6 +219,7 @@ class MangaReaderActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::media.isInitialized) ani.dantotsu.profile.LocalStats.track(false, media.id, media.mainName(), true)
         hideSystemBars()
         if (::chapter.isInitialized) {
             updateDiscordPresence(chapter)
@@ -1521,6 +1523,7 @@ class MangaReaderActivity : AppCompatActivity() {
     private val pagePersistLock = Any()
     private var pagePersistSeq = 0L
     fun updatePageNumber(pageNumber: Long) {
+        ani.dantotsu.profile.LocalStats.touch()
         var page = pageNumber
         if (directionPagedBT) {
             page = maxChapterPage - pageNumber + 1
