@@ -53,6 +53,9 @@ jobs:
       # Caches dependencies and the Gradle build cache, so unchanged modules are not recompiled.
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          # fork: let feature branches write their own cache, so repeat builds of a branch stay warm
+          cache-read-only: false
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
