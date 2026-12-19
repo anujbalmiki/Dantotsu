@@ -740,7 +740,6 @@ class AnimeDownloaderService : Service() {
 
     // Wi-Fi-only: cancel running tasks when the default network stops being Wi-Fi/ethernet
     private val wifiGuard = object : ConnectivityManager.NetworkCallback() {
-        @androidx.annotation.OptIn(UnstableApi::class)
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             val unmetered = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
