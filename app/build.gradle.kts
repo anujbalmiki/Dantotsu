@@ -67,8 +67,11 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-            isUniversalApk = true
+            // fork: -Pabis=arm64-v8a (comma list) limits split APKs to speed up CI and local builds
+            val abis = (project.findProperty("abis") as String?)?.split(",")
+                ?: listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            include(*abis.toTypedArray())
+            isUniversalApk = project.findProperty("noUniversal") == null
         }
     }
 
@@ -239,6 +242,10 @@ dependencies {
 
     // Archive support (local source)
     implementation(libs.libarchive)
+    // QuickJS with async/await, for Mangayomi JS extensions. Classes from the quickjs-kt-android
+    // 1.0.15 AAR; its libquickjs.so ships renamed as jniLibs/<abi>/libquickjskt.so because
+    // app.cash.quickjs (needed by Aniyomi extensions) uses the same file name.
+    implementation(files("libs/quickjs-kt-android-1.0.15.jar"))
     implementation(libs.xmlutil.core)
     implementation(libs.xmlutil.serialization)
 
@@ -252,4 +259,6 @@ dependencies {
     // LeakCanary & Plumber (Active in Debug, Alpha, and Release builds for memory leak diagnosis)
     implementation(libs.leakcanary.android)
     implementation(libs.leakcanary.plumber)
+    // Heap report: parse a heap dump on the phone and say what holds the memory
+    implementation(libs.shark.android)
 }
