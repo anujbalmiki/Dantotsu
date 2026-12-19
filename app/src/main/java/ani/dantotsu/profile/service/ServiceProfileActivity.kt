@@ -11,7 +11,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,8 +82,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import java.time.DayOfWeek
-import java.time.LocalDate
 
 /** Holds the profile while it loads; `failed` is set when the service sent nothing usable. */
 class ServiceProfileViewModel : ViewModel() {
@@ -161,24 +157,16 @@ class ServiceProfileActivity : AppCompatActivity() {
                     }
                 }
             }
-            p.activityUser?.let { user ->
-                item {
-                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
-                        androidx.compose.material3.FilterChip(
-                            false,
-                            {
-                                // The user's own feed includes private entries and removals.
-                                ani.dantotsu.media.mangabaka.MangaBakaActivityFeedActivity.open(
-                                    this@ServiceProfileActivity, username = user.takeUnless { p.isSelf }, title = getString(R.string.activity),
-                                )
-                            },
-                            label = { Text(getString(R.string.activity)) },
-                        )
-                    }
+            p.groups.forEach { group -> item(key = "g:${group.title}") { StatCard(group) } }
+            // The Activity heading opens the feed (the user's own includes private entries and removals).
+            val openFeed: (() -> Unit)? = p.activityUser?.let { user ->
+                {
+                    ani.dantotsu.media.mangabaka.MangaBakaActivityFeedActivity.open(
+                        this@ServiceProfileActivity, username = user.takeUnless { p.isSelf }, title = getString(R.string.activity),
+                    )
                 }
             }
-            p.groups.forEach { group -> item(key = "g:${group.title}") { StatCard(group) } }
-            if (p.heatmap.isNotEmpty()) item { Heatmap(p.heatmap) }
+            if (p.heatmap.isNotEmpty() || openFeed != null) item { ani.dantotsu.ui.components.ActivityHeatmap(p.heatmap, openFeed) }
             if (p.stacks.isNotEmpty()) item {
                 Box(Modifier.padding(top = 16.dp)) {
                     ani.dantotsu.media.stacks.StackRow(
@@ -342,43 +330,6 @@ class ServiceProfileActivity : AppCompatActivity() {
                 }
                 Column(Modifier.padding(top = 8.dp)) {
                     group.stats.forEach { InfoRow(it.label, it.value) }
-                }
-            }
-        }
-    }
-
-    /** Daily list updates over the last 26 weeks, one column per week, like the site's heatmap. */
-    @Composable
-    private fun Heatmap(days: Map<LocalDate, Int>) {
-        val weeks = 26
-        val today = LocalDate.now()
-        val start = today.minusWeeks((weeks - 1).toLong()).with(DayOfWeek.MONDAY)
-        val max = (days.values.maxOrNull() ?: 1).coerceAtLeast(1)
-        val primary = MaterialTheme.colorScheme.primary
-        val empty = MaterialTheme.colorScheme.surfaceVariant
-        Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-            Text(
-                getString(R.string.activity), color = MaterialTheme.colorScheme.onSurface,
-                style = TextStyle(fontFamily = PoppinsFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp),
-                modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
-            )
-            Row(
-                Modifier.horizontalScroll(rememberScrollState(Int.MAX_VALUE)).padding(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                for (w in 0 until weeks) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        for (d in 0 until 7) {
-                            val date = start.plusDays((w * 7 + d).toLong())
-                            val count = days[date] ?: 0
-                            val colour = when {
-                                date.isAfter(today) -> Color.Transparent
-                                count == 0 -> empty
-                                else -> primary.copy(alpha = 0.25f + 0.75f * count / max)
-                            }
-                            Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.dp)).background(colour))
-                        }
-                    }
                 }
             }
         }
