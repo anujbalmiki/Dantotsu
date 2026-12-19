@@ -11,6 +11,7 @@ import ani.dantotsu.settings.rows.SettingsScreen
 import ani.dantotsu.settings.rows.SettingsScreenActivity
 import ani.dantotsu.settings.rows.actionRow
 import ani.dantotsu.settings.rows.segmentedRow
+import ani.dantotsu.settings.rows.smartDownloadAheadRow
 import ani.dantotsu.settings.rows.switchRow
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
@@ -57,6 +58,7 @@ object AnimeScreen : SettingsScreen("anime", R.string.anime, R.drawable.ic_round
                 onClick = { host, _ -> ResolutionPriorityDialog.show(host.activity, null) { host.refresh() } }),
             switchRow(PrefName.SmartDownloadAnime, R.string.smart_download_anime, R.string.smart_download_anime_desc,
                 R.drawable.ic_download_24),
+            smartDownloadAheadRow(),
             actionRow("purge_anime_downloads", R.string.purge_anime_downloads, R.string.purge_anime_downloads_desc,
                 R.drawable.ic_round_delete_24,
                 onClick = { host, _ ->

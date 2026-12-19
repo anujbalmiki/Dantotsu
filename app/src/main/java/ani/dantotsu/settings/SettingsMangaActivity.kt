@@ -12,6 +12,7 @@ import ani.dantotsu.settings.rows.SettingsScreen
 import ani.dantotsu.settings.rows.SettingsScreenActivity
 import ani.dantotsu.settings.rows.actionRow
 import ani.dantotsu.settings.rows.segmentedRow
+import ani.dantotsu.settings.rows.smartDownloadAheadRow
 import ani.dantotsu.settings.rows.switchRow
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.util.customAlertDialog
@@ -49,6 +50,7 @@ object MangaScreen : SettingsScreen("manga", R.string.manga, R.drawable.ic_round
         Section(R.string.downloads, listOf(
             switchRow(PrefName.SmartDownloadManga, R.string.smart_download_manga, R.string.smart_download_manga_desc,
                 R.drawable.ic_download_24),
+            smartDownloadAheadRow(),
             actionRow("purge_manga_downloads", R.string.purge_manga_downloads, R.string.purge_manga_downloads_desc,
                 R.drawable.ic_round_delete_24,
                 onClick = { host, _ -> purge(host, R.string.purge_manga_downloads, R.string.manga, MediaType.MANGA) }),
