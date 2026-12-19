@@ -1,6 +1,6 @@
 name: Sync upstream
 
-# Rebases the fork's patches onto the latest upstream main, then builds and releases the result.
+# Merges the latest upstream main into the fork's patch branch, then builds and releases the result.
 # Upstream is Gitea, not GitHub, so there is no fork relationship and no PR to merge: the patch
 # commits on this branch are simply replayed on top of whatever upstream's main head is.
 #
@@ -44,7 +44,7 @@ jobs:
           ref: fix/reader-oom-and-detach
           fetch-depth: 0
 
-      - name: Rebase onto upstream main
+      - name: Merge upstream main
         id: rebase
         run: |
           set -o pipefail
@@ -54,7 +54,7 @@ jobs:
           git fetch --no-tags upstream main
 
           UP=$(git rev-parse upstream/main)
-          # Before the rebase, this branch sits on the upstream commit it was last synced to.
+          # This branch's merge base with upstream is the upstream commit it was last synced to.
           PREV=$(git merge-base HEAD upstream/main)
           echo "upstream_sha=$UP" >> "$GITHUB_OUTPUT"
           echo "upstream_short=${UP:0:8}" >> "$GITHUB_OUTPUT"
@@ -62,23 +62,44 @@ jobs:
           echo "Upstream main is at $UP, last synced at $PREV"
 
           if git merge-base --is-ancestor "$UP" HEAD; then
-            echo "Already contains upstream $UP, nothing to rebase."
+            echo "Already contains upstream $UP, nothing to merge."
             echo "result=unchanged" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          # --empty=drop so a patch upstream has since adopted disappears instead of
-          # becoming an empty commit that sticks around forever.
-          if git rebase --empty=drop "$UP"; then
+          # Merge, not rebase: the fork's history has merge commits, and replaying 50+ commits
+          # conflicts far more often than one merge of the net difference.
+          # ("rebased" below is the step's old name for "branch moved", kept so the later steps match.)
+          if git merge --no-edit -m "Merge upstream main ${UP:0:8}" "$UP"; then
             echo "result=rebased" >> "$GITHUB_OUTPUT"
           else
             CONFLICTS=$(git diff --name-only --diff-filter=U | sort -u)
+            # Both sides only ever append to strings.xml: keep both and check it still parses.
+            if [ "$CONFLICTS" = "app/src/main/res/values/strings.xml" ]; then
+              F=app/src/main/res/values/strings.xml
+              sed -i '/^<<<<<<< /d;/^=======$/d;/^>>>>>>> /d' "$F"
+              # a conflict that spans the end of the file leaves two closing tags: keep the last
+              # inside "if": the job shell runs with -e, so a failed check must not end the step
+              if python3 - "$F" <<'PY'
+          import sys, xml.dom.minidom
+          p = sys.argv[1]; s = open(p, encoding='utf-8').read()
+          n = s.count('</resources>')
+          if n > 1: s = s.replace('</resources>', '', n - 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          xml.dom.minidom.parse(p)
+          PY
+              then
+                git add "$F" && git commit --no-edit
+                echo "result=rebased" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
             {
               echo 'conflicts<<CONFLICT_EOF'
               echo "$CONFLICTS"
               echo 'CONFLICT_EOF'
             } >> "$GITHUB_OUTPUT"
-            git rebase --abort || true
+            git merge --abort || true
             echo "result=conflict" >> "$GITHUB_OUTPUT"
           fi
 
@@ -90,7 +111,7 @@ jobs:
           CONFLICTS: ${{ steps.rebase.outputs.conflicts }}
         run: |
           cat > body.md <<'HEADER'
-          The nightly rebase onto upstream `main` hit a conflict, so nothing was pushed and no build ran. The branch is untouched; the last good build is still the newest release.
+          The nightly merge of upstream `main` hit a conflict, so nothing was pushed and no build ran. The branch is untouched; the last good build is still the newest release.
           HEADER
           {
             echo
@@ -105,7 +126,7 @@ jobs:
             echo 'To resolve locally:'
             echo
             echo '```bash'
-            echo "git fetch upstream main && git rebase upstream/main"
+            echo "git fetch upstream main && git merge upstream/main && git push"
             echo '```'
           } >> body.md
 
@@ -116,23 +137,23 @@ jobs:
             gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file body.md
           else
             gh label create upstream-conflict --repo "$GITHUB_REPOSITORY" \
-              --color B60205 --description "Rebase onto upstream main needs manual resolution" || true
+              --color B60205 --description "Merging upstream main needs manual resolution" || true
             gh issue create --repo "$GITHUB_REPOSITORY" \
-              --title "Upstream rebase conflict at $UP_SHORT" \
+              --title "Upstream merge conflict at $UP_SHORT" \
               --label upstream-conflict \
               --body-file body.md
           fi
           exit 1
 
-      - name: Push rebased branch
+      - name: Push merged branch
         id: push
         if: steps.rebase.outputs.result == 'rebased'
         run: |
           set -o pipefail
-          git push --force-with-lease origin "HEAD:$PATCH_BRANCH" 2>&1 | tee push.log
+          git push origin "HEAD:$PATCH_BRANCH" 2>&1 | tee push.log
 
       # GITHUB_TOKEN may not push commits that touch .github/workflows, so an upstream change
-      # to beta.yml rejects the push even though the rebase was clean. Say so instead of
+      # to beta.yml rejects the push even though the merge was clean. Say so instead of
       # failing silently.
       - name: Open an issue on push failure
         if: failure() && steps.push.outcome == 'failure'
@@ -141,7 +162,7 @@ jobs:
           UP_SHORT: ${{ steps.rebase.outputs.upstream_short }}
         run: |
           {
-            echo "The nightly rebase onto upstream \`main\` (\`$UP_SHORT\`) was clean, but the push was rejected, so nothing was built. Usually upstream changed a workflow file, which the Actions token may not push."
+            echo "The nightly merge of upstream \`main\` (\`$UP_SHORT\`) was clean, but the push was rejected, so nothing was built. Usually upstream changed a workflow file, which the Actions token may not push."
             echo
             echo '```'
             grep -E 'rejected|error' push.log || true
@@ -150,7 +171,7 @@ jobs:
             echo 'Push it with your own credentials:'
             echo
             echo '```bash'
-            echo 'git fetch upstream main && git rebase upstream/main && git push --force-with-lease'
+            echo 'git fetch upstream main && git merge upstream/main && git push'
             echo '```'
           } > body.md
           gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync push rejected at $UP_SHORT" \
@@ -212,7 +233,7 @@ jobs:
           sha256sum "$APKS"/app-google-arm64-v8a-alpha.apk
 
           cat > notes.md <<HEADER
-          Reader fixes rebased onto upstream \`main\` at \`$UP_SHORT\`, so this carries every upstream change up to that commit.
+          Fork patches merged with upstream \`main\` at \`$UP_SHORT\`, so this carries every upstream change up to that commit.
 
           Installs over the previous build, no uninstall needed.
 
