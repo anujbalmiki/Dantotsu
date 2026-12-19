@@ -317,10 +317,7 @@ class MangaDownloaderService : Service() {
                         var retryCount = 0
 
                         while (bitmap == null && retryCount < task.retries) {
-                            bitmap = image.fetchAndProcessImage(
-                                image.page,
-                                image.source
-                            )
+                            bitmap = image.fetchFullSizePage()
                             if (bitmap == null) {
                                 snackString("${task.chapter} - Retrying to download page ${index.ofLength(3)}, attempt ${retryCount + 1}.")
                             }
@@ -333,6 +330,7 @@ class MangaDownloaderService : Service() {
                         }
 
                         val writtenBytes = saveToDisk("${index.ofLength(3)}.jpg", outputDir, bitmap)
+                        bitmap.recycle()
                         downloadedBytes += writtenBytes
                         farthest++
 
