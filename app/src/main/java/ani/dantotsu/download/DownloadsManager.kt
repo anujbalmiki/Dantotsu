@@ -461,7 +461,10 @@ class DownloadsManager(private val context: Context) {
                     folderCache.remove(key)
                 }
                 val folder = findFolder(validName) ?: createOrResolveFolder(validName)
-                if (folder != null) folderCache[key] = folder
+                // never pin a "(n)" copy: it hides the real folder for the rest of the process
+                if (folder != null && folder.name?.findValidName().equals(validName, ignoreCase = true)) {
+                    folderCache[key] = folder
+                }
                 return folder
             }
         }
@@ -478,7 +481,10 @@ class DownloadsManager(private val context: Context) {
                 }
                 Thread.sleep(DUP_RETRY_DELAY_MS)
             }
-            return newDir
+            // SAF only adds " (n)" when the name is taken, so the real folder exists but the listing
+            // missed it. Using the empty copy would hide every download, so fail this call instead.
+            try { newDir.delete() } catch (_: Exception) {}
+            return null
         }
 
         private fun DocumentFile.findFolder(name: String): DocumentFile? {
