@@ -493,7 +493,6 @@ abstract class BaseImageAdapter(
 
                 decodeGate.withPermit {
                 withContext(Dispatchers.IO) {
-                    val localFile = File(link.url)
                     val baseBitmap = this@loadBitmap.decodeSourceBitmap(link, mangaCache) ?: return@withContext null
 
                     val result = if (transforms.isEmpty()) {
@@ -767,7 +766,8 @@ abstract class BaseImageAdapter(
             link: FileUrl,
             mangaCache: MangaCache
         ): Bitmap? {
-            val localFile = File(link.url)
+            // CBZ downloads are unpacked to the cache and listed as file:// URIs, not plain paths
+            val localFile = if (link.url.startsWith("file://")) File(Uri.parse(link.url).path.orEmpty()) else File(link.url)
             return when {
                 localFile.exists() -> {
                     val glideBitmap = try {

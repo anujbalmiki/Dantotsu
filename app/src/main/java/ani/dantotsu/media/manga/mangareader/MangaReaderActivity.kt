@@ -1137,7 +1137,8 @@ class MangaReaderActivity : AppCompatActivity() {
             if (isVertical) RecyclerView.VERTICAL else RecyclerView.HORIZONTAL,
             directionRLBT
         )
-        manager.preloadItemCount = 2
+        // the "Preload" setting from the start, not only after its slider is moved
+        manager.preloadItemCount = defaultSettings.preloadAmount.coerceAtLeast(1)
 
         binding.mangaReaderPager.visibility = View.GONE
 
