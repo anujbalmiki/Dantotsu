@@ -19,6 +19,7 @@ import ani.dantotsu.GesturesListener
 import ani.dantotsu.R
 import ani.dantotsu.media.manga.MangaCache
 import ani.dantotsu.media.manga.readerMaxSize
+import ani.dantotsu.media.manga.decodeSampled
 import ani.dantotsu.media.manga.MangaChapter
 import ani.dantotsu.px
 import ani.dantotsu.settings.CurrentReaderSettings
@@ -770,7 +771,8 @@ abstract class BaseImageAdapter(
             val localFile = if (link.url.startsWith("file://")) File(Uri.parse(link.url).path.orEmpty()) else File(link.url)
             return when {
                 localFile.exists() -> {
-                    val glideBitmap = try {
+                    // Pixel-budget decode first: Glide's fixed max height shrank tall webtoon strips 4x.
+                    val glideBitmap = runCatching { decodeSampled(localFile.readBytes()) }.getOrNull() ?: try {
                         Glide.with(this)
                             .asBitmap()
                             .load(localFile.absoluteFile)
@@ -783,7 +785,9 @@ abstract class BaseImageAdapter(
                     } catch (_: Exception) { null }
                 }
                 link.url.startsWith("content://") -> {
-                    val glideBitmap = try {
+                    val glideBitmap = runCatching {
+                        contentResolver.openInputStream(Uri.parse(link.url))?.use { decodeSampled(it.readBytes()) }
+                    }.getOrNull() ?: try {
                         Glide.with(this)
                             .asBitmap()
                             .load(Uri.parse(link.url))
