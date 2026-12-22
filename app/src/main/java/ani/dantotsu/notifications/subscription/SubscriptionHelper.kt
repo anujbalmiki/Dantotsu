@@ -59,6 +59,8 @@ class SubscriptionHelper {
 
         /** Moves [selected] to where the title's remembered source now sits in [sources], and saves it. */
         fun alignSource(id: Int, selected: Selected, sources: BaseSources): Selected {
+            // Opened from Downloads (or a local file): stay on it, never jump to the remembered extension
+            if (sources.names.getOrNull(selected.sourceIndex) in setOf("Downloaded", "Local")) return selected
             val name = PrefManager.getNullableCustomVal(sourceNameKey(id), null, String::class.java)
             val byName = name?.let { sources.names.indexOf(it) }?.takeIf { it >= 0 }
                 ?: if (name == null) repairedIndex(id, selected.sourceIndex, sources) else null
