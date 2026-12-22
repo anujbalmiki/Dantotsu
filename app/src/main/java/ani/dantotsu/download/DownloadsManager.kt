@@ -489,6 +489,7 @@ class DownloadsManager(private val context: Context) {
 
         private fun DocumentFile.findFolder(name: String): DocumentFile? {
             val validName = name.findValidName()
+            directChild(validName)?.let { return it }
             val direct = findFile(validName)
             if (direct != null && direct.isDirectory) return direct
             val list = listFiles()
@@ -501,6 +502,23 @@ class DownloadsManager(private val context: Context) {
             }
             // no fuzzy match: "X Season 2" must not resolve to "X Season 3"
             return withoutSuffixMatch
+        }
+
+        /**
+         * Looks the folder up by its document id instead of listing the parent. The child listing
+         * of the downloads root has been seen to leave out an existing "Dantotsu" folder every time,
+         * which made the app create "Dantotsu (1)", "(2)" and lose all downloads. Path-style ids
+         * ("primary:Dir/Child") are the external storage provider's; others fall back to listing.
+         */
+        private fun DocumentFile.directChild(validName: String): DocumentFile? {
+            val ctx = ani.dantotsu.App.instance ?: return null
+            return runCatching {
+                val parentId = android.provider.DocumentsContract.getDocumentId(uri)
+                if (!parentId.contains(':')) return null
+                val childUri = android.provider.DocumentsContract
+                    .buildDocumentUriUsingTree(uri, "$parentId/$validName")
+                DocumentFile.fromTreeUri(ctx, childUri)?.takeIf { it.isDirectory }
+            }.getOrNull()
         }
 
         private const val RATIO_THRESHOLD = 95
