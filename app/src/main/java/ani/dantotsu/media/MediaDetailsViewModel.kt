@@ -203,8 +203,23 @@ class MediaDetailsViewModel : ViewModel() {
             // details come from MAL (and Jikan), as in rescue mode.
             (rescueMode || m.origin == MediaServiceType.MAL.id) && m.idMAL != null -> loadRescueMedia(m)
             rescueMode || m.id <= 0 -> media.postValue(m)
-            else -> media.postValue(Anilist.query.mediaDetails(m))
+            else -> loadAnilistDetails(m)
         }
+    }
+
+    /** Shows what is already on the phone first (saved details, or a download's own), then AniList's answer. */
+    private fun loadAnilistDetails(m: Media) {
+        val offline = PrefManager.getVal<Boolean>(PrefName.OfflineMode) ||
+            currContext()?.let { !ani.dantotsu.isOnline(it) } == true
+        var shown = media.value != null
+        // characters only come with full details, so a title that has them can be shown as it is
+        if (!shown && (Anilist.query.applySavedDetails(m) || m.characters != null || offline)) {
+            shown = true
+            media.postValue(m)
+        }
+        if (offline) return
+        Anilist.query.mediaDetails(m) { if (!shown) media.postValue(m) }
+        media.postValue(m)
     }
 
     private suspend fun loadLocalMedia(m: Media) {

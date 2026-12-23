@@ -201,7 +201,21 @@ class AnilistHomeViewModel : ViewModel() {
         private const val HOME_FRESH_TTL_MS = 10_000L
     }
 
+    private var savedHomeShown = false
+
+    /** Puts the last saved home on screen, before anything is asked of AniList. */
+    fun showSavedHome() {
+        if (animeContinue.value != null || mangaContinue.value != null) return
+        val saved = Anilist.query.loadHomePageCacheStale()?.takeIf { it.isNotEmpty() } ?: return
+        Anilist.query.seedBannerImagesFromHome(saved)
+        postHomePageData(saved)
+        savedHomeShown = true
+    }
+
     suspend fun initHomePage(forceRefresh: Boolean = false): Boolean {
+        // already on screen: posting it again would only redraw every row
+        val savedShown = savedHomeShown
+        savedHomeShown = false
         recommendationPage = 1
         recommendationHasNextPage = true
         recommendationLoading = false
@@ -224,8 +238,10 @@ class AnilistHomeViewModel : ViewModel() {
             val cachedWithAge = Anilist.query.loadHomePageCacheWithAge()
             if (cachedWithAge != null) {
                 val (cachedRes, ageMs) = cachedWithAge
-                Anilist.query.seedBannerImagesFromHome(cachedRes)
-                postHomePageData(cachedRes)
+                if (!savedShown) {
+                    Anilist.query.seedBannerImagesFromHome(cachedRes)
+                    postHomePageData(cachedRes)
+                }
                 if (ageMs >= HOME_FRESH_TTL_MS) {
                     viewModelScope.launch(Dispatchers.IO) {
                         try {
@@ -246,7 +262,7 @@ class AnilistHomeViewModel : ViewModel() {
                 return true
             }
             val staleRes = Anilist.query.loadHomePageCacheStale()
-            if (staleRes != null && staleRes.isNotEmpty()) {
+            if (!savedShown && staleRes != null && staleRes.isNotEmpty()) {
                 Anilist.query.seedBannerImagesFromHome(staleRes)
                 postHomePageData(staleRes)
             }

@@ -7,6 +7,7 @@ import ani.dantotsu.checkGenreTime
 import ani.dantotsu.checkId
 import ani.dantotsu.connections.anilist.Anilist.authorRoles
 import ani.dantotsu.connections.anilist.Anilist.executeQuery
+import ani.dantotsu.connections.anilist.Anilist.executeRawQuery
 import ani.dantotsu.connections.anilist.api.Activity
 import ani.dantotsu.connections.anilist.api.FeedResponse
 import ani.dantotsu.connections.anilist.api.FuzzyDate
@@ -59,6 +60,8 @@ class AnilistQueries {
 
         const val ITEMS_PER_PAGE = 25
 
+        private const val SAVED_TTL_MS = 30L * 24 * 60 * 60_000L
+
         /** The zone AniList's server groups activity days in. */
         private val ANILIST_DAY_ZONE: java.time.ZoneId = java.time.ZoneId.of("Europe/London")
     }
@@ -79,6 +82,7 @@ class AnilistQueries {
             null,
             HomePageCache::class.java
         ) ?: return null
+        if (PrefManager.getCustomVal("home_page_cache_expired", false)) return null
         val ageMs = System.currentTimeMillis() - cached.cachedAt
         if (ageMs < 0L || ageMs > 24 * 60 * 60 * 1000L) return null
         return cached.data to ageMs
@@ -95,26 +99,54 @@ class AnilistQueries {
             "home_page_cache",
             HomePageCache(data, System.currentTimeMillis())
         )
+        PrefManager.setCustomVal("home_page_cache_expired", false)
     }
 
-    fun invalidateHomePageCache() {
-        PrefManager.setCustomVal("home_page_cache", null)
+    /** Marks the saved home as out of date; it can still be shown while the new one loads. [clear] drops it (account change). */
+    fun invalidateHomePageCache(clear: Boolean = false) {
+        if (clear) PrefManager.setCustomVal("home_page_cache", null)
+        else PrefManager.setCustomVal("home_page_cache_expired", true)
         Anilist.responseCache.invalidateCategory(AnilistCacheCategory.HOME)
     }
+
+    private val viewerQuery =
+        """{Viewer{name options{timezone titleLanguage staffNameLanguage activityMergeTime airingNotifications displayAdultContent restrictMessagesToFollowing} avatar{medium} bannerImage id mediaListOptions{scoreFormat rowOrder animeList{customLists} mangaList{customLists}} statistics{anime{episodesWatched} manga{chaptersRead}} unreadNotificationCount}}"""
+
+    private val viewerCacheSpec = AnilistCacheSpec(
+        category = AnilistCacheCategory.USER_PROFILE,
+        freshTtlMs = 15_000L,
+        maxStaleTtlMs = SAVED_TTL_MS,
+        persistToDisk = true,
+    )
 
     suspend fun getUserData(): Boolean {
         val response: Query.Viewer?
         measureTimeMillis {
-            response = executeQuery(
-                """{Viewer{name options{timezone titleLanguage staffNameLanguage activityMergeTime airingNotifications displayAdultContent restrictMessagesToFollowing} avatar{medium} bannerImage id mediaListOptions{scoreFormat rowOrder animeList{customLists} mangaList{customLists}} statistics{anime{episodesWatched} manga{chaptersRead}} unreadNotificationCount}}""",
-                cacheSpec = AnilistCacheSpec(
-                    category = AnilistCacheCategory.USER_PROFILE,
-                    freshTtlMs = 15_000L,
-                )
-            )
+            response = executeQuery(viewerQuery, cacheSpec = viewerCacheSpec)
         }.also { println("time : $it") }
-        val user = response?.data?.user ?: return false
+        applyUser(response?.data?.user ?: return false)
+        Anilist.initialized = true
+        return true
+    }
 
+    /** Fills in the account from the last run, so home need not wait for AniList. The real answer still follows. */
+    fun restoreSavedUser() {
+        if (Anilist.initialized || Anilist.username != null) return
+        if (Anilist.token == null && !Anilist.getSavedToken()) return
+        if (Anilist.userid == null) {
+            Anilist.userid = PrefManager.getNullableVal<String>(PrefName.AnilistUserId, null)?.toIntOrNull()
+        }
+        val raw = Anilist.peekCachedRawQuery(viewerQuery, cacheSpec = viewerCacheSpec).valueOrNull() ?: return
+        runCatching { Mapper.parse<Query.Viewer>(raw).data?.user }.getOrNull()?.let(::applyUser)
+    }
+
+    private fun CacheLookup.valueOrNull(): String? = when (this) {
+        is CacheLookup.Fresh -> value
+        is CacheLookup.Stale -> value
+        CacheLookup.Miss -> null
+    }
+
+    private fun applyUser(user: ani.dantotsu.connections.anilist.api.User) {
         PrefManager.setVal(PrefName.AnilistUserName, user.name)
         Anilist.userid = user.id
         PrefManager.setVal(PrefName.AnilistUserId, user.id.toString())
@@ -130,7 +162,6 @@ class AnilistQueries {
         val subsCount = PrefManager.getVal<Int>(PrefName.UnreadSubscriptionNotifications)
         val commentCount = PrefManager.getVal<Int>(PrefName.UnreadCommentNotifications)
         Anilist.unreadNotificationCount = anilistCount + subsCount + commentCount
-        Anilist.initialized = true
 
         user.options?.let {
             Anilist.titleLanguage = it.titleLanguage.toString()
@@ -152,7 +183,6 @@ class AnilistQueries {
                 Anilist.mangaCustomLists = mangaList.customLists
             }
         }
-        return true
     }
 
     suspend fun getMedia(id: Int, mal: Boolean = false, type: String? = null): Media? {
@@ -203,11 +233,38 @@ class AnilistQueries {
         return fallback.ifEmpty { null }
     }
 
-    fun mediaDetails(media: Media): Media {
+    private fun savedDetailsSpec(id: Int) = AnilistCacheSpec(
+        category = AnilistCacheCategory.MEDIA_SAVED,
+        freshTtlMs = 0L,
+        maxStaleTtlMs = SAVED_TTL_MS,
+        persistToDisk = true,
+        cacheKeyOverride = "details:$id",
+    )
+
+    /**
+     * Fills [media] from the details saved the last time its page was opened. The user's own progress
+     * and favourite state stay as they are, since the saved ones may be older. False when nothing is saved.
+     */
+    fun applySavedDetails(media: Media): Boolean {
+        val raw = Anilist.peekCachedRawQuery("", cacheSpec = savedDetailsSpec(media.id)).valueOrNull() ?: return false
+        val data = runCatching { Mapper.parse<Query.Media>(raw).data }.getOrNull() ?: return false
+        val isFav = media.isFav
+        parseMediaDetails(media, data.media ?: return false, data.page, withUserEntry = false)
+        media.isFav = isFav
+        media.nameMAL = media.nameMAL ?: PrefManager.getNullableCustomVal("nameMAL-${media.id}", null, String::class.java)
+        media.anime?.apply {
+            if ((nextAiringEpisodeTime ?: 0L) * 1000 < System.currentTimeMillis()) nextAiringEpisodeTime = null
+        }
+        return true
+    }
+
+    /** [onAnilist] runs once AniList has answered, before the slower MAL page is in. */
+    fun mediaDetails(media: Media, onAnilist: () -> Unit = {}): Media {
         media.cameFromContinue = false
         runBlocking {
             val anilist = async {
-                fetchAndParseMediaDetails(media)
+                // without an English name MAL's is the title's main name, which picks its download folder
+                if (fetchAndParseMediaDetails(media) && (media.name != null || media.nameMAL != null)) onAnilist()
             }
             val mal = async {
                 if (media.idMAL == null) {
@@ -218,6 +275,9 @@ class AnilistQueries {
                 }
                 if (media.idMAL != null) {
                     MalScraper.loadMedia(media)
+                    if (media.name == null && !media.nameMAL.isNullOrBlank()) {
+                        PrefManager.setCustomVal("nameMAL-${media.id}", media.nameMAL)
+                    }
                 }
             }
             awaitAll(anilist, mal)
@@ -225,29 +285,35 @@ class AnilistQueries {
         return media
     }
 
-    private suspend fun fetchAndParseMediaDetails(media: Media) {
+    private suspend fun fetchAndParseMediaDetails(media: Media): Boolean {
         val mediaCacheSpec = AnilistCacheSpec(
             category = AnilistCacheCategory.MEDIA_DETAILS,
             freshTtlMs = 3 * 60_000L,
             mediaId = media.id,
         )
-        var response =
-            executeQuery<Query.Media>(fullMediaInformation(media.id), force = true, cacheSpec = mediaCacheSpec)
+        suspend fun fetch(useToken: Boolean): Query.Media? {
+            val raw = executeRawQuery(
+                fullMediaInformation(media.id), force = true, useToken = useToken, cacheSpec = mediaCacheSpec
+            ) ?: return null
+            val parsed = runCatching { Mapper.parse<Query.Media>(raw) }
+                .onFailure { Logger.log("Anilist Query Parse Error: ${it.message}") }.getOrNull()
+            if (parsed?.data?.media != null) Anilist.saveRawResponse(raw, savedDetailsSpec(media.id))
+            return parsed
+        }
+
+        var response = fetch(useToken = true)
         if (response != null) {
             val fetchedMedia = response.data?.media
             if (fetchedMedia != null) {
-                parseMediaDetails(media, fetchedMedia, response.data.page)
+                parseMediaDetails(media, fetchedMedia, response.data?.page)
+                return true
             } else {
                 snackString(currContext()?.getString(R.string.adult_stuff))
-                response = executeQuery(
-                    fullMediaInformation(media.id),
-                    force = true,
-                    useToken = false,
-                    cacheSpec = mediaCacheSpec,
-                )
+                response = fetch(useToken = false)
                 val retryMedia = response?.data?.media
                 if (retryMedia != null) {
-                    parseMediaDetails(media, retryMedia, response.data.page)
+                    parseMediaDetails(media, retryMedia, response?.data?.page)
+                    return true
                 } else {
                     snackString(currContext()?.getString(R.string.what_did_you_open))
                 }
@@ -257,12 +323,15 @@ class AnilistQueries {
                 snackString(currContext()?.getString(R.string.error_getting_data))
             }
         }
+        return false
     }
 
+    // The page may already be on screen while this runs, so lists are built whole before they are set.
     private fun parseMediaDetails(
         media: Media,
         fetchedMedia: ApiMedia,
-        page: Page?
+        page: Page?,
+        withUserEntry: Boolean = true,
     ) {
         populateMediaBasics(media, fetchedMedia)
         populateCharacters(media, fetchedMedia)
@@ -271,7 +340,7 @@ class AnilistQueries {
         populateRecommendations(media, fetchedMedia)
         populateReviewsAndStats(media, fetchedMedia)
         populateUserLists(media, page, fetchedMedia)
-        populateMediaListEntry(media, fetchedMedia.mediaListEntry)
+        if (withUserEntry) populateMediaListEntry(media, fetchedMedia.mediaListEntry)
 
         if (media.anime != null) {
             populateAnimeDetails(media, fetchedMedia)
@@ -299,10 +368,7 @@ class AnilistQueries {
         media.startDate = fetchedMedia.startDate
         media.endDate = fetchedMedia.endDate
         media.streamingEpisodes = fetchedMedia.streamingEpisodes
-        if (fetchedMedia.genres != null) {
-            media.genres = arrayListOf()
-            fetchedMedia.genres?.forEach { media.genres.add(it) }
-        }
+        fetchedMedia.genres?.let { media.genres = ArrayList(it) }
 
         media.trailer = fetchedMedia.trailer?.let { i ->
             if (i.site != null && i.site.toString() == "youtube")
@@ -310,25 +376,18 @@ class AnilistQueries {
             else null
         }
 
-        fetchedMedia.synonyms?.apply {
-            media.synonyms = arrayListOf()
-            this.forEach { media.synonyms.add(it) }
-        }
+        fetchedMedia.synonyms?.let { media.synonyms = ArrayList(it) }
 
-        fetchedMedia.tags?.apply {
-            media.tags = arrayListOf()
-            media.tagsIsSpoiler = arrayListOf()
-            this.forEach {
-                media.tags.add("${it.name} : ${it.rank}%")
-                media.tagsIsSpoiler.add(it.isMediaSpoiler == true)
-            }
+        fetchedMedia.tags?.let { tags ->
+            media.tagsIsSpoiler = tags.mapTo(arrayListOf()) { it.isMediaSpoiler == true }
+            media.tags = tags.mapTo(arrayListOf()) { "${it.name} : ${it.rank}%" }
         }
         media.description = fetchedMedia.description.toString()
     }
 
     private fun populateCharacters(media: Media, fetchedMedia: ApiMedia) {
         val characterEdges = fetchedMedia.characters?.edges ?: return
-        media.characters = arrayListOf()
+        val characters = arrayListOf<Character>()
         val mainRole = currContext()?.getString(R.string.main_role) ?: "MAIN"
         val supportingRole = currContext()?.getString(R.string.supporting_role) ?: "SUPPORTING"
         for (edge in characterEdges) {
@@ -347,7 +406,7 @@ class AnilistQueries {
                 )
             }?.distinctBy { it.id }?.let { ArrayList(it) }
 
-            media.characters?.add(
+            characters.add(
                 Character(
                     id = node.id,
                     name = edge.name?.takeIf { it.isNotBlank() } ?: node.name?.userPreferred,
@@ -359,11 +418,12 @@ class AnilistQueries {
                 )
             )
         }
+        media.characters = characters
     }
 
     private fun populateStaff(media: Media, fetchedMedia: ApiMedia) {
         val staffEdges = fetchedMedia.staff?.edges ?: return
-        media.staff = arrayListOf()
+        val staff = arrayListOf<Author>()
         val mainRole = currContext()?.getString(R.string.main_role) ?: "MAIN"
         val supportingRole = currContext()?.getString(R.string.supporting_role) ?: "SUPPORTING"
         for (edge in staffEdges) {
@@ -373,7 +433,7 @@ class AnilistQueries {
                 "SUPPORTING" -> supportingRole
                 else -> edge.role.toString()
             }
-            media.staff?.add(
+            staff.add(
                 Author(
                     id = node.id,
                     name = node.name?.userPreferred,
@@ -382,6 +442,7 @@ class AnilistQueries {
                 )
             )
         }
+        media.staff = staff
     }
 
     private fun populateRelations(media: Media, fetchedMedia: ApiMedia) {

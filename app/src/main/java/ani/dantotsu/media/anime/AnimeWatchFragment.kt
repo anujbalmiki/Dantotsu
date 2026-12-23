@@ -276,7 +276,9 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
             it.anime.anifyEpisodes = it.anime.anifyEpisodes ?: model.getAnifyEpisodes().value
         }
         media = it
-        media.selected = model.loadSelected(media)
+        // Later posts keep the source on screen: offline and Downloads use one that is not saved.
+        val current = media.selected?.sourceIndex?.takeIf { loaded }
+        media.selected = model.loadSelected(media).also { s -> current?.let { s.sourceIndex = it } }
         if (media.format == "LOCAL") {
             val localSourceIndex = AnimeSources.list.indexOfFirst { parser -> parser.name == "Local" }
                 .takeIf { parserIndex -> parserIndex >= 0 } ?: 0
@@ -314,6 +316,9 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
         // the saved index points at another extension after an extension install or update
         if (media.format != "LOCAL") {
             media.selected = SubscriptionHelper.alignSource(media.id, media.selected!!, model.watchSources!!)
+            if (requireActivity().intent.getBooleanExtra("download", false)) {
+                media.selected!!.sourceIndex = model.watchSources!!.list.lastIndex
+            }
         }
         val offlineMode = model.watchSources!!.isDownloadedSource(media.selected!!.sourceIndex)
 

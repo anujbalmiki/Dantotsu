@@ -258,7 +258,9 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
         }
 
         if (media.format != "LOCAL" || media.selected == null) {
-            media.selected = model.loadSelected(media)
+            // Later posts keep the source on screen: offline and Downloads use one that is not saved.
+            val current = media.selected?.sourceIndex?.takeIf { loaded }
+            media.selected = model.loadSelected(media).also { s -> current?.let { s.sourceIndex = it } }
         }
 
         subscribed = SubscriptionHelper.getSubscriptions().containsKey(media.id)
@@ -277,6 +279,9 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
         // the saved index points at another extension after an extension install or update
         if (media.format != "LOCAL") {
             media.selected = SubscriptionHelper.alignSource(media.id, media.selected!!, model.mangaReadSources!!)
+            if (requireActivity().intent.getBooleanExtra("download", false)) {
+                media.selected!!.sourceIndex = model.mangaReadSources!!.list.lastIndex
+            }
         }
 
         headerAdapter = MangaReadAdapter(it, this, model.mangaReadSources!!)

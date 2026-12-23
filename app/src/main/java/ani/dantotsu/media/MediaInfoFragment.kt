@@ -136,6 +136,7 @@ class MediaInfoFragment : Fragment() {
     private val genres = mutableStateListOf<Pair<String, String>>()
     private val genresDone = mutableStateOf(false)
     private var loadedGenresFor: Int? = null
+    private var extrasFor: Int? = null
     private var anchorView: View? = null
     private var anchorListener: View.OnLayoutChangeListener? = null
 
@@ -158,7 +159,8 @@ class MediaInfoFragment : Fragment() {
                 if (m.manga != null) type = "MANGA"
                 media.value = m
                 mediaRevision.intValue++
-                if (m.manga != null && !offline) {
+                if (m.manga != null && !offline && extrasFor != m.id) {
+                    extrasFor = m.id
                     model.loadMangaExtras(m)
                     model.adaptation.observe(viewLifecycleOwner) { it?.let(::displayAnimeAdaptation) }
                     model.nextRelease.observe(viewLifecycleOwner) { it?.let(::displayNextChapterPrediction) }
@@ -209,10 +211,10 @@ class MediaInfoFragment : Fragment() {
 
     private fun loadGenres(m: Media, offline: Boolean) {
         if (loadedGenresFor == m.id) return
-        loadedGenresFor = m.id
         genres.clear()
         genresDone.value = false
         if (m.genres.isEmpty()) return
+        loadedGenresFor = m.id
         if (offline) {
             m.genres.forEach { genres.add(it to "") }
             genresDone.value = true

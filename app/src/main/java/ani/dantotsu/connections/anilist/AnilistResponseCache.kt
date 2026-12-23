@@ -11,6 +11,8 @@ enum class AnilistCacheCategory {
     BANNERS,
     CATALOG,
     MEDIA_DETAILS,
+    /** The last full answer per title, kept so its page opens at once and offline. */
+    MEDIA_SAVED,
     USER_FAVS,
     USER_LIST,
     SEARCH,
@@ -38,7 +40,7 @@ sealed class CacheLookup {
  */
 class AnilistResponseCache(
     private val maxMemoryEntries: Int = 80,
-    private val maxDiskEntries: Int = 24,
+    private val maxDiskEntries: Int = 200,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val diskDirProvider: () -> File? = { null },
 ) {

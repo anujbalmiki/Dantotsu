@@ -385,7 +385,7 @@ object Anilist {
 
     fun clearAllCaches() {
         responseCache.clearAll()
-        query.invalidateHomePageCache()
+        query.invalidateHomePageCache(clear = true)
         query.invalidateUserStatusCache()
         query.invalidateBannerCache()
         ProfileCache.clear()
@@ -415,6 +415,10 @@ object Anilist {
         }
         return "$authScope|$override"
     }
+
+    /** Stores [raw] under [spec]'s own key, whatever query it came from. */
+    fun saveRawResponse(raw: String, spec: AnilistCacheSpec) =
+        responseCache.put(buildCacheKey("", "", true, spec), raw, spec)
 
     fun peekCachedRawQuery(
         query: String,

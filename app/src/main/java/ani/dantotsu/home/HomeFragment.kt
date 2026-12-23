@@ -541,6 +541,16 @@ class HomeFragment : Fragment() {
         if (viewCreated) {
             val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
             val isAnilist = MediaServiceType.current() == MediaServiceType.ANILIST
+            if (isAnilist && !rescueMode && !model.loaded) {
+                withContext(Dispatchers.IO) {
+                    Anilist.query.restoreSavedUser()
+                    model.showSavedHome()
+                }
+                withContext(Dispatchers.Main) {
+                    applyDynamicHomeLayout()
+                    loadUserData()
+                }
+            }
             ensureUserDataLoaded(rescueMode)
 
             if (Anilist.anilistDisabledSignal && isAnilist) {
