@@ -1,6 +1,5 @@
 package ani.dantotsu.download.manga
 
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
@@ -15,11 +14,9 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
-import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.core.view.marginBottom
 import androidx.fragment.app.Fragment
-import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.R
 import ani.dantotsu.offline.OfflineLabel
 import ani.dantotsu.offline.OfflinePageHost
@@ -35,10 +32,10 @@ import ani.dantotsu.download.DownloadsManager
 import ani.dantotsu.download.DownloadsManager.Companion.compareName
 import ani.dantotsu.download.DownloadsManager.Companion.getSubDirectory
 import ani.dantotsu.download.findValidName
+import ani.dantotsu.download.loadDownloadedMedia
+import ani.dantotsu.download.openDownload
 import ani.dantotsu.getThemeColor
 import ani.dantotsu.initActivity
-import ani.dantotsu.media.Media
-import ani.dantotsu.media.MediaDetailsActivity
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.setSafeOnClickListener
@@ -48,14 +45,9 @@ import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.snackString
 import ani.dantotsu.util.Logger
 import ani.dantotsu.util.customAlertDialog
-import com.anggrayudi.storage.file.openInputStream
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.textfield.TextInputLayout
-import com.google.gson.GsonBuilder
-import com.google.gson.InstanceCreator
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SChapterImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -125,15 +117,7 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
                         )
                     }
             media?.let {
-                lifecycleScope.launch {
-                    ContextCompat.startActivity(
-                        requireActivity(),
-                        Intent(requireContext(), MediaDetailsActivity::class.java)
-                            .putExtra("media", getMedia(it))
-                            .putExtra("download", true),
-                        null
-                    )
-                }
+                openDownload(it)
             } ?: run {
                 snackString("no media found")
             }
@@ -256,40 +240,6 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
 
     }
 
-    /**
-     * Load media.json file from the directory and convert it to Media class
-     * @param downloadedType DownloadedType object
-     * @return Media object
-     */
-    private suspend fun getMedia(downloadedType: DownloadedType): Media? {
-        return try {
-            val directory = getSubDirectory(
-                context ?: currContext()!!, downloadedType.type,
-                false, downloadedType.titleName
-            )
-            val gson = GsonBuilder()
-                .registerTypeAdapter(SChapter::class.java, InstanceCreator<SChapter> {
-                    SChapterImpl()
-                })
-                .create()
-            val media = directory?.findFile("media.json")
-            if (media == null) {
-                Logger.log("No media.json found at ${directory?.uri?.path}")
-                return DownloadCompat.loadMediaCompat(downloadedType)
-            }
-            val mediaJson =
-                media.openInputStream(context ?: currContext()!!)?.bufferedReader().use {
-                    it?.readText()
-                }
-            gson.fromJson(mediaJson, Media::class.java)
-        } catch (e: Exception) {
-            Logger.log("Error loading media.json: ${e.message}")
-            Logger.log(e)
-            Injekt.get<CrashlyticsInterface>().logException(e)
-            null
-        }
-    }
-
     private suspend fun loadOfflineMangaModel(downloadedType: DownloadedType): OfflineMangaModel {
         val type = downloadedType.type.asText()
         try {
@@ -297,7 +247,7 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
                 context ?: currContext()!!, downloadedType.type,
                 false, downloadedType.titleName
             )
-            val mediaModel = getMedia(downloadedType)!!
+            val mediaModel = loadDownloadedMedia(context ?: currContext()!!, downloadedType)!!
             val cover = directory?.findFile("cover.jpg")
             val coverUri: Uri? = if (cover?.exists() == true) {
                 cover.uri

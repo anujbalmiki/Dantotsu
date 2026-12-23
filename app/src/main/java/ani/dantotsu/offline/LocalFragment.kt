@@ -25,9 +25,12 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.source.model.SManga
 import ani.dantotsu.R
 import ani.dantotsu.bottomBarOrNull
+import ani.dantotsu.download.DownloadedType
+import ani.dantotsu.download.DownloadsManager
 import ani.dantotsu.download.anime.OfflineAnimeAdapter
 import ani.dantotsu.download.anime.OfflineAnimeModel
 import ani.dantotsu.download.anime.OfflineAnimeSearchListener
+import ani.dantotsu.download.openDownload
 import ani.dantotsu.getThemeColor
 import ani.dantotsu.initActivity
 import ani.dantotsu.media.Media
@@ -158,6 +161,11 @@ class LocalFragment : Fragment(), OfflineAnimeSearchListener {
         gridView.scheduleLayoutAnimation()
         gridView.setOnItemClickListener { _, _, position, _ ->
             val item = adapter.getItem(position) as OfflineAnimeModel
+            // The app's own downloads are listed here too, but the local folder does not hold them.
+            appDownload(item)?.let {
+                openDownload(it)
+                return@setOnItemClickListener
+            }
             lifecycleScope.launch {
                 val media = when (currentMode) {
                     LocalMediaType.ANIME -> createMediaFromLocalAnime(item)
@@ -173,6 +181,13 @@ class LocalFragment : Fragment(), OfflineAnimeSearchListener {
                 )
             }
         }
+    }
+
+    private fun appDownload(item: OfflineAnimeModel): DownloadedType? {
+        if (item.type != "downloaded") return null
+        val manager = Injekt.get<DownloadsManager>()
+        val downloads = if (currentMode == LocalMediaType.ANIME) manager.animeDownloadedTypes else manager.mangaDownloadedTypes
+        return downloads.firstOrNull { it.titleName == item.folderName }
     }
 
     override fun onSearchQuery(query: String) {

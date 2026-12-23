@@ -1,7 +1,6 @@
 package ani.dantotsu.download.anime
 
 
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
@@ -17,11 +16,9 @@ import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
-import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.core.view.marginBottom
 import androidx.fragment.app.Fragment
-import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.R
 import ani.dantotsu.offline.OfflineLabel
 import ani.dantotsu.offline.OfflinePageHost
@@ -31,16 +28,15 @@ import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
 import ani.dantotsu.currActivity
 import ani.dantotsu.currContext
 import ani.dantotsu.download.DownloadCompat
-import ani.dantotsu.download.DownloadCompat.Companion.loadMediaCompat
 import ani.dantotsu.download.DownloadCompat.Companion.loadOfflineAnimeModelCompat
 import ani.dantotsu.download.DownloadedType
 import ani.dantotsu.download.DownloadsManager
 import ani.dantotsu.download.DownloadsManager.Companion.compareName
 import ani.dantotsu.download.findValidName
+import ani.dantotsu.download.loadDownloadedMedia
+import ani.dantotsu.download.openDownload
 import ani.dantotsu.getThemeColor
 import ani.dantotsu.initActivity
-import ani.dantotsu.media.Media
-import ani.dantotsu.media.MediaDetailsActivity
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.setSafeOnClickListener
@@ -50,18 +46,9 @@ import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.snackString
 import ani.dantotsu.util.Logger
 import ani.dantotsu.util.customAlertDialog
-import com.anggrayudi.storage.file.openInputStream
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.textfield.TextInputLayout
-import com.google.gson.GsonBuilder
-import com.google.gson.InstanceCreator
-import eu.kanade.tachiyomi.animesource.model.SAnime
-import eu.kanade.tachiyomi.animesource.model.SAnimeImpl
-import eu.kanade.tachiyomi.animesource.model.SEpisode
-import eu.kanade.tachiyomi.animesource.model.SEpisodeImpl
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SChapterImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -125,20 +112,7 @@ class OfflineAnimeFragment : Fragment(), OfflineAnimeSearchListener {
             val media =
                 downloadManager.animeDownloadedTypes.firstOrNull { it.titleName.compareName(item.title) }
             media?.let {
-                lifecycleScope.launch {
-                    val mediaModel = getMedia(it)
-                    if (mediaModel == null) {
-                        snackString("Error loading media.json")
-                        return@launch
-                    }
-                    MediaDetailsActivity.mediaSingleton = mediaModel
-                    ContextCompat.startActivity(
-                        requireActivity(),
-                        Intent(requireContext(), MediaDetailsActivity::class.java)
-                            .putExtra("download", true),
-                        null
-                    )
-                }
+                openDownload(it)
             } ?: run {
                 snackString("no media found")
             }
@@ -253,47 +227,6 @@ class OfflineAnimeFragment : Fragment(), OfflineAnimeSearchListener {
     }
 
     /**
-     * Load media.json file from the directory and convert it to Media class
-     * @param downloadedType DownloadedType object
-     * @return Media object
-     */
-    private suspend fun getMedia(downloadedType: DownloadedType): Media? {
-        return try {
-            val directory = DownloadsManager.getSubDirectory(
-                context ?: currContext()!!, downloadedType.type,
-                false, downloadedType.titleName
-            )
-            val gson = GsonBuilder()
-                .registerTypeAdapter(SChapter::class.java, InstanceCreator<SChapter> {
-                    SChapterImpl()
-                })
-                .registerTypeAdapter(SAnime::class.java, InstanceCreator<SAnime> {
-                    SAnimeImpl()
-                })
-                .registerTypeAdapter(SEpisode::class.java, InstanceCreator<SEpisode> {
-                    SEpisodeImpl()
-                })
-                .create()
-            val media = directory?.findFile("media.json")
-            if (media == null) {
-                Logger.log("No media.json found at ${directory?.uri?.path}")
-                return loadMediaCompat(downloadedType)
-            }
-            val mediaJson =
-                media.openInputStream(context ?: currContext()!!)?.bufferedReader().use {
-                    it?.readText()
-                }
-                    ?: return null
-            gson.fromJson(mediaJson, Media::class.java)
-        } catch (e: Exception) {
-            Logger.log("Error loading media.json: ${e.message}")
-            Logger.log(e)
-            Injekt.get<CrashlyticsInterface>().logException(e)
-            null
-        }
-    }
-
-    /**
      * Load OfflineAnimeModel from the directory
      * @param downloadedType DownloadedType object
      * @return OfflineAnimeModel object
@@ -305,7 +238,7 @@ class OfflineAnimeFragment : Fragment(), OfflineAnimeSearchListener {
                 context ?: currContext()!!, downloadedType.type,
                 false, downloadedType.titleName
             )
-            val mediaModel = getMedia(downloadedType)!!
+            val mediaModel = loadDownloadedMedia(context ?: currContext()!!, downloadedType)!!
             val cover = directory?.findFile("cover.jpg")
             val coverUri: Uri? = if (cover?.exists() == true) {
                 cover.uri
