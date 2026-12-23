@@ -25,6 +25,10 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
+import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Base64
@@ -33,6 +37,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import javax.net.ssl.SSLException
 
 /** What a Mangayomi extension may reach outside the JS runtime. */
 interface MangayomiHost {
@@ -77,11 +82,15 @@ class MangayomiJsEngine(
 
             var result: String? = null
             var error: String? = null
+            var unreachable = false
             val trace = java.util.Collections.synchronizedList(ArrayList<String>())
 
             quickJs(Dispatchers.IO) {
                 function("__result") { result = it[0] as String? }
-                function("__error") { error = it[0] as String? }
+                function("__error") {
+                    error = it[0] as String?
+                    host.log("$method failed: ${it[0]}\n${it[1]}")
+                }
                 function("__log") { host.log(it[0].toString()) }
 
                 function("__dom_parse") { keep(Jsoup.parse(it[0] as String? ?: "")) }
@@ -127,7 +136,14 @@ class MangayomiJsEngine(
                 function("__parseDates") { a -> parseDates(a[0] as String, a[1] as String?, a[2] as String?) }
 
                 asyncFunction("__http") { a ->
-                    http(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, trace)
+                    try {
+                        http(a[0] as String, a[1] as String, a[2] as String?, a[3] as String?, trace)
+                            .also { unreachable = false }
+                    } catch (e: IOException) {
+                        unreachable = e is SocketException || e is SocketTimeoutException ||
+                            e is UnknownHostException || e is SSLException
+                        throw e
+                    }
                 }
                 asyncFunction("__sleep") { delay((it[0] as Number?)?.toLong() ?: 0L); null }
 
@@ -143,7 +159,8 @@ class MangayomiJsEngine(
                             const value = typeof member === "function" ? await member.apply(extention, args) : member;
                             __result(JSON.stringify(value === undefined ? null : value));
                         } catch (e) {
-                            __error(String((e && e.stack) || e));
+                            // QuickJS leaves the message out of the stack, so pass both.
+                            __error(String((e && e.message) || e), String((e && e.stack) || ""));
                         }
                     })();
                     """.trimIndent(),
@@ -151,7 +168,11 @@ class MangayomiJsEngine(
                 )
             }
             lastTrace = trace.toList()
-            error?.let { throw MangayomiException("$method: $it") }
+            error?.let {
+                if (!unreachable) throw MangayomiException("$method: $it")
+                val name = (parseObject(sourceJson)?.get("name") as? JsonPrimitive)?.contentOrNull ?: "the source"
+                throw MangayomiException("Couldn't connect to $name. The site may be down or blocked on this network.")
+            }
             result ?: throw MangayomiException("$method returned nothing")
         }
 
