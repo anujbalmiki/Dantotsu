@@ -160,8 +160,8 @@ class HomeFragment : Fragment() {
         ui.showEpisodes = service != MediaServiceType.MANGABAKA
         when (service) {
             MediaServiceType.ANILIST -> {
-                ui.episodes = Anilist.episodesWatched.toString()
-                ui.chapters = Anilist.chapterRead.toString()
+                ui.episodes = Anilist.episodesWatched?.toString() ?: "—"
+                ui.chapters = Anilist.chapterRead?.toString() ?: "—"
             }
             MediaServiceType.MAL -> {
                 ui.episodes = MAL.episodesWatched?.toString() ?: "—"
