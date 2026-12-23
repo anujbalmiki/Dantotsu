@@ -275,6 +275,8 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
     }
 
     private fun initializeAdaptersAndLoad(it: Media) {
+        // an empty list left from an earlier visit would read as "none found" before this load ends
+        it.manga?.let { manga -> if (manga.chapters.isNullOrEmpty()) manga.chapters = null }
         model.mangaReadSources = if (media.isAdult) HMangaSources else MangaSources
         // the saved index points at another extension after an extension install or update
         if (media.format != "LOCAL") {

@@ -312,6 +312,8 @@ class AnimeWatchFragment : Fragment(), AnimeWatchAdapter.ScanlatorSelectionListe
     }
 
     private fun setupInitialMediaAdapters(mediaItem: Media) {
+        // an empty list left from an earlier visit would read as "none found" before this load ends
+        mediaItem.anime?.let { if (it.episodes.isNullOrEmpty()) it.episodes = null }
         model.watchSources = if (mediaItem.isAdult) HAnimeSources else AnimeSources
         // the saved index points at another extension after an extension install or update
         if (media.format != "LOCAL") {

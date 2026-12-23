@@ -192,6 +192,8 @@
         Nothing came up from this source.\n
         Let\'s look elsewhere.
     </string>
+    <string name="no_episodes_found">No episodes found.\nPull down to try again.</string>
+    <string name="no_chapters_found">No chapters found.\nPull down to try again.</string>
     <string name="download_not_found">
         Your downloads are feeling a bit lonely…\n
         Try downloading something.

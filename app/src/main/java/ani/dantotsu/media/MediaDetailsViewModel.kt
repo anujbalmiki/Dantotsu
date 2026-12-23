@@ -877,7 +877,8 @@ class MediaDetailsViewModel : ViewModel() {
                     episodes.postValue(epsLoaded)
                 }
             ) ?: mutableMapOf()
-            if (loaded.isNotEmpty() || invalidate) {
+            // An empty result is kept too: it tells the page that loading ended with nothing found.
+            if (loaded.isNotEmpty() || invalidate || i !in epsLoaded) {
                 epsLoaded[i] = loaded
             }
         }
@@ -1169,7 +1170,8 @@ class MediaDetailsViewModel : ViewModel() {
                     mangaChapters.postValue(mangaLoaded)
                 }
             ) ?: mutableMapOf()
-            if (loaded.isNotEmpty() || invalidate) {
+            // An empty result is kept too: it tells the page that loading ended with nothing found.
+            if (loaded.isNotEmpty() || invalidate || i !in mangaLoaded) {
                 mangaLoaded[i] = loaded
             }
         }

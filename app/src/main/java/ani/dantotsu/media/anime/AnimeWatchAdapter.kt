@@ -32,6 +32,7 @@ import ani.dantotsu.suffixChip
 import ani.dantotsu.displayTimer
 import ani.dantotsu.isOnline
 import ani.dantotsu.loadImage
+import ani.dantotsu.media.extension.ExtensionTitles
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaDetailsActivity
 import ani.dantotsu.media.SourceHeader
@@ -44,7 +45,6 @@ import ani.dantotsu.others.LanguageMapper
 import ani.dantotsu.others.webview.CookieCatcher
 import ani.dantotsu.parsers.AnimeSources
 import ani.dantotsu.parsers.DynamicAnimeParser
-import ani.dantotsu.parsers.OfflineAnimeParser
 import ani.dantotsu.parsers.WatchSources
 import ani.dantotsu.px
 import ani.dantotsu.settings.FAQActivity
@@ -404,16 +404,19 @@ class AnimeWatchAdapter(
 
     fun handleEpisodes() {
         val animeEpisodes = media.anime?.episodes
+        // null while loading, empty once the source answered with nothing
         if (animeEpisodes.isNullOrEmpty()) {
             ui.continueText = null
             ui.notFoundText = null
             clearChips()
-            ui.progressVisible = true
+            ui.progressVisible = animeEpisodes == null
+            if (animeEpisodes != null) updateSourceNotFoundState()
             return
         }
 
         val episodes = animeEpisodes.keys.toTypedArray()
         if (isUserProgressFinished(episodes)) {
+            ui.notFoundText = null
             ui.continueText = null
             ui.progressVisible = false
             return
@@ -531,24 +534,19 @@ class AnimeWatchAdapter(
 
     private fun updateSourceNotFoundState() {
         val sourceFound = media.anime?.episodes?.isNotEmpty() == true
-        val isDownloadedSource =
-            watchSources[media.selected!!.sourceIndex] is OfflineAnimeParser
         val context = fragment.requireContext()
 
-        ui.notFoundText = when {
-            sourceFound -> null
-            isDownloadedSource -> context.getString(R.string.download_not_found)
-            else -> context.getString(R.string.source_not_found)
-        }
+        ui.notFoundText = if (sourceFound) null else context.getString(R.string.no_episodes_found)
 
-        if (!sourceFound && PrefManager.getVal(PrefName.SearchSources) && autoSelect) {
+        // options is empty when the source itself has none, not when hidden seasons filter them out
+        if (!sourceFound && options.isEmpty() && isOnline(context) && PrefManager.getVal(PrefName.SearchSources) && autoSelect) {
             tryAutoSelectNextSource()
         }
     }
 
     private fun tryAutoSelectNextSource() {
-        if (ui.sourceNames.size > media.selected!!.sourceIndex + 1) {
-            val nextIndex = media.selected!!.sourceIndex + 1
+        val nextIndex = media.selected!!.sourceIndex + 1
+        if (ui.sourceNames.getOrNull(nextIndex) in ExtensionTitles.sourceNames(anime = true)) {
             ui.sourceText = ui.sourceNames[nextIndex]
             fragment.onSourceChange(nextIndex).apply {
                 ui.titleText = showUserText

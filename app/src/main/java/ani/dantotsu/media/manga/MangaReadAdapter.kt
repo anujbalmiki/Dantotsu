@@ -35,6 +35,7 @@ import ani.dantotsu.media.subscribeImageView
 import ani.dantotsu.media.anime.episodeProgressFraction
 import ani.dantotsu.isOnline
 import ani.dantotsu.loadImage
+import ani.dantotsu.media.extension.ExtensionTitles
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaDetailsActivity
 import ani.dantotsu.media.MediaNameAdapter
@@ -346,11 +347,13 @@ class MangaReadAdapter(
 
     fun handleChapters() {
         val rawChapters = media.manga?.chapters
+        // null while loading, empty once the source answered with nothing
         if (rawChapters.isNullOrEmpty()) {
             ui.continueText = null
             ui.notFoundText = null
             clearChips()
-            ui.progressVisible = true
+            ui.progressVisible = rawChapters == null
+            if (rawChapters != null) handleMissingSourceSearch(false)
             return
         }
 
@@ -436,17 +439,13 @@ class MangaReadAdapter(
     }
 
     private fun handleMissingSourceSearch(sourceFound: Boolean) {
-        val isDownloadedSource = mangaReadSources[media.selected!!.sourceIndex] is OfflineMangaParser
         val context = fragment.requireContext()
-        ui.notFoundText = when {
-            sourceFound -> null
-            isDownloadedSource -> context.getString(R.string.download_not_found)
-            else -> context.getString(R.string.source_not_found)
-        }
+        ui.notFoundText = if (sourceFound) null else context.getString(R.string.no_chapters_found)
 
-        if (!sourceFound && PrefManager.getVal(PrefName.SearchSources)) {
-            if (ui.sourceNames.size > media.selected!!.sourceIndex + 1) {
-                val nextIndex = media.selected!!.sourceIndex + 1
+        // options is empty when the source itself has none, not when hidden scanlators filter them out
+        if (!sourceFound && options.isEmpty() && isOnline(context) && PrefManager.getVal(PrefName.SearchSources)) {
+            val nextIndex = media.selected!!.sourceIndex + 1
+            if (ui.sourceNames.getOrNull(nextIndex) in ExtensionTitles.sourceNames(anime = false)) {
                 ui.sourceText = ui.sourceNames[nextIndex]
                 fragment.onSourceChange(nextIndex).apply {
                     ui.titleText = showUserText
