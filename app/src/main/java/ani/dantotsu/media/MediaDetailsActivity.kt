@@ -724,7 +724,8 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
                 selected = newIndex
                 binding.commentInputLayout.isVisible = selected == 2
                 viewPager.setCurrentItem(selected, true)
-                val sel = model.loadSelected(media, isDownload)
+                // without isDownload: only the tab is saved, not "Downloaded" over the user's own source
+                val sel = model.loadSelected(media)
                 sel.window = selected
                 model.saveSelected(media.id, sel)
                 if (selected == 0) {

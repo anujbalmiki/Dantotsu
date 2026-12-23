@@ -116,6 +116,8 @@ class MediaDetailsViewModel : ViewModel() {
                     saveSelected(media.id, it)
                     it
                 }
+        // an empty source list once saved -1 here
+        data.sourceIndex = data.sourceIndex.coerceAtLeast(0)
         if (isDownload) {
             data.sourceIndex = when {
                 media.anime != null -> {
@@ -153,10 +155,23 @@ class MediaDetailsViewModel : ViewModel() {
         }
     }
 
+    /**
+     * The source list, "Downloaded" included, is empty until the extensions are loaded after a cold
+     * start. A page that picks its source before that gets none and never leaves the loader.
+     */
+    private suspend fun awaitSources(m: Media) {
+        fun ready() = if (m.anime != null) AnimeSources.isInitialized else MangaSources.isInitialized
+        if (ready()) return
+        val start = System.currentTimeMillis()
+        kotlinx.coroutines.withTimeoutOrNull(20_000L) { while (!ready()) kotlinx.coroutines.delay(50) }
+        Logger.log("Title page waited ${System.currentTimeMillis() - start} ms for the sources, ready: ${ready()}")
+    }
+
     fun loadMedia(m: Media) {
         if (!loading) {
             loading = true
             viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                awaitSources(m)
                 val service = detailsService(m)
                 when {
                     m.id == 0 && m.format?.startsWith("LOCAL") == true -> loadLocalMedia(m)
