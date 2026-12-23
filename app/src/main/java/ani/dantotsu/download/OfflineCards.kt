@@ -2,9 +2,11 @@ package ani.dantotsu.download
 
 import ani.dantotsu.ui.theme.padding
 import android.content.Context
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -137,22 +139,36 @@ fun OfflineLargeCard(d: OfflineCardData) {
     }
 }
 
+/**
+ * Leaves touches and focus to the GridView. A ComposeView takes both, and then the grid's item
+ * click and long click never fire.
+ */
+private class OfflineCellView(context: Context) : FrameLayout(context) {
+    val content = ComposeView(context).apply {
+        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
+    }
+
+    init {
+        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = false
+}
+
 /** A GridView cell hosting an offline card; reused across [BaseAdapter.getView] calls. */
 fun Context.offlineCell(convertView: View?, parent: ViewGroup?, large: Boolean, data: OfflineCardData): View {
-    val view = convertView as? ComposeView ?: ComposeView(this).apply {
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
-        layoutParams = AbsListView.LayoutParams(
-            if (large) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        )
+    val view = convertView as? OfflineCellView ?: OfflineCellView(this).apply {
+        val width = if (large) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+        layoutParams = AbsListView.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        addView(content, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     // GridView measures a cell before attaching it (to size its rows). A detached ComposeView has no
     // window recomposer and threw, crashing the offline page; it composes under the page instead.
-    parent?.findViewTreeCompositionContext()?.let { view.setParentCompositionContext(it) }
+    parent?.findViewTreeCompositionContext()?.let { view.content.setParentCompositionContext(it) }
     // Compose also asks the detached cell for its lifecycle owner; it takes the page's.
     (parent?.findViewTreeLifecycleOwner() ?: this as? LifecycleOwner)?.let { view.setViewTreeLifecycleOwner(it) }
     parent?.findViewTreeSavedStateRegistryOwner()?.let { view.setViewTreeSavedStateRegistryOwner(it) }
     parent?.findViewTreeViewModelStoreOwner()?.let { view.setViewTreeViewModelStoreOwner(it) }
-    view.setContent { DantotsuTheme { if (large) OfflineLargeCard(data) else OfflineCompactCard(data) } }
+    view.content.setContent { DantotsuTheme { if (large) OfflineLargeCard(data) else OfflineCompactCard(data) } }
     return view
 }
