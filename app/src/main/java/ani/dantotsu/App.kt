@@ -15,6 +15,7 @@ import ani.dantotsu.connections.discord.RPC
 import ani.dantotsu.connections.discord.RPCManager
 import ani.dantotsu.notifications.TaskScheduler
 import ani.dantotsu.others.DisabledReports
+import ani.dantotsu.ui.tv.isTelevision
 import ani.dantotsu.parsers.AnimeSources
 import ani.dantotsu.parsers.MangaSources
 import ani.dantotsu.parsers.NovelSources
@@ -343,6 +344,7 @@ class App : Application(), GraphProvider<AppGraph> {
 
         override fun onActivityCreated(p0: Activity, p1: Bundle?) {
             lastActivity = p0.javaClass.simpleName
+            requestHighestRefreshRate(p0)
         }
 
         override fun onActivityStarted(p0: Activity) {
@@ -375,6 +377,22 @@ class App : Application(), GraphProvider<AppGraph> {
                 RPCManager.clearPresence(p0)
             }
         }
+    }
+
+    /** Without a request the system is free to drop the screen to 60Hz while the app is open. */
+    private fun requestHighestRefreshRate(activity: Activity) {
+        // Switching modes blanks a TV for a moment, and TVs rarely have a faster one.
+        if (activity.isTelevision()) return
+        runCatching {
+            @Suppress("DEPRECATION")
+            val display = activity.windowManager.defaultDisplay
+            val now = display.mode
+            val best = display.supportedModes
+                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+                .maxByOrNull { it.refreshRate } ?: return
+            activity.window.attributes = activity.window.attributes.apply { preferredDisplayModeId = best.modeId }
+            if (android.os.Build.VERSION.SDK_INT >= 35) activity.window.isFrameRatePowerSavingsBalanced = false
+        }.onFailure { Logger.log(it) }
     }
 
     override fun onTrimMemory(level: Int) {

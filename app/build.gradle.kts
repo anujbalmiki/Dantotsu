@@ -94,8 +94,8 @@ android {
             versionNameSuffix = "-alpha01"
             manifestPlaceholders["icon_placeholder"] = "@mipmap/ic_launcher_alpha"
             manifestPlaceholders["icon_placeholder_round"] = "@mipmap/ic_launcher_alpha_round"
-            isDebuggable = true
-            isJniDebuggable = true
+            // fork: this is the build we ship. ART barely optimises debuggable apps, which made Compose stutter.
+            isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
             isDefault = true
