@@ -242,15 +242,17 @@ class AnilistQueries {
     )
 
     /**
-     * Fills [media] from the details saved the last time its page was opened. The user's own progress
-     * and favourite state stay as they are, since the saved ones may be older. False when nothing is saved.
+     * Fills [media] from the details saved the last time its page was opened. False when nothing is saved.
+     * A title from a list keeps its own progress and favourite state, which are newer. One read from a
+     * download (it has characters) is as old as the download, so it takes the saved ones.
      */
     fun applySavedDetails(media: Media): Boolean {
         val raw = Anilist.peekCachedRawQuery("", cacheSpec = savedDetailsSpec(media.id)).valueOrNull() ?: return false
         val data = runCatching { Mapper.parse<Query.Media>(raw).data }.getOrNull() ?: return false
+        val fromDownload = media.characters != null
         val isFav = media.isFav
-        parseMediaDetails(media, data.media ?: return false, data.page, withUserEntry = false)
-        media.isFav = isFav
+        parseMediaDetails(media, data.media ?: return false, data.page, withUserEntry = fromDownload)
+        if (!fromDownload) media.isFav = isFav
         media.nameMAL = media.nameMAL ?: PrefManager.getNullableCustomVal("nameMAL-${media.id}", null, String::class.java)
         media.anime?.apply {
             if ((nextAiringEpisodeTime ?: 0L) * 1000 < System.currentTimeMillis()) nextAiringEpisodeTime = null
