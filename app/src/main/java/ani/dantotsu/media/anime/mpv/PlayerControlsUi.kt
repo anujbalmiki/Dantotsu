@@ -1,5 +1,7 @@
 package ani.dantotsu.media.anime.mpv
 
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,7 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import ani.dantotsu.ui.components.ProgressSpinner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -263,8 +265,10 @@ private fun MediaButton(h: IconHandle, modifier: Modifier = Modifier) {
 private fun BottomBar(c: PlayerControls, castButton: CustomCastButton, modifier: Modifier) {
     if (!c.bottomCont.shown) return
     Column(modifier.fillMaxWidth().handleLayer(c.bottomCont)) {
-        // the card's 16dp margins hold their space even while it is hidden
-        Box(Modifier.align(Alignment.End).padding(16.dp)) { SkipCard(c, Modifier) }
+        // the card's 16dp margins hold their space even while it is hidden; with the Expressive
+        // toolbars it rises with the seek bar so the two stay apart
+        val lift = if (ani.dantotsu.ui.theme.LocalExpressive.current) ExpressiveSeekLift else 0.dp
+        Box(Modifier.align(Alignment.End).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + lift)) { SkipCard(c, Modifier) }
         ToolRow(c, castButton)
     }
 }
@@ -283,20 +287,44 @@ private fun SkipCard(c: PlayerControls, modifier: Modifier) {
 
 @Composable
 private fun ToolRow(c: PlayerControls, castButton: CustomCastButton) {
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.Bottom) {
-        HandleIconButton(c.settings, buttonBackground = true)
-        HandleIconButton(c.source, buttonBackground = true)
-        HandleIconButton(c.sub, buttonBackground = true)
-        HandleIconButton(c.audio, buttonBackground = true)
+    val toolbar = ani.dantotsu.ui.theme.LocalExpressive.current
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = if (toolbar) 8.dp else 0.dp), verticalAlignment = Alignment.Bottom) {
+        FloatingToolbarGroup(toolbar) {
+            HandleIconButton(c.settings, buttonBackground = true)
+            HandleIconButton(c.source, buttonBackground = true)
+            HandleIconButton(c.sub, buttonBackground = true)
+            HandleIconButton(c.audio, buttonBackground = true)
+        }
         ChapterPill(c, Modifier.padding(start = 4.dp, bottom = 7.dp))
         Spacer(Modifier.weight(1f))
-        HandleIconButton(c.rotate, buttonBackground = true)
-        CastButtonSlot(c.cast, castButton)
-        HandleIconButton(c.screenshot, buttonBackground = true)
-        HandleIconButton(c.pip, buttonBackground = true)
-        HandleIconButton(c.skipOpEd, buttonBackground = true)
-        HandleIconButton(c.screen, buttonBackground = true)
+        FloatingToolbarGroup(toolbar) {
+            HandleIconButton(c.rotate, buttonBackground = true)
+            CastButtonSlot(c.cast, castButton)
+            HandleIconButton(c.screenshot, buttonBackground = true)
+            HandleIconButton(c.pip, buttonBackground = true)
+            HandleIconButton(c.skipOpEd, buttonBackground = true)
+            HandleIconButton(c.screen, buttonBackground = true)
+        }
     }
+}
+
+/**
+ * With M3 Expressive on, a group of player tools sits on a floating toolbar: a solid pill in the
+ * surface container colour. Off, the buttons sit on the video as before.
+ */
+@Composable
+private fun FloatingToolbarGroup(enabled: Boolean, content: @Composable () -> Unit) {
+    if (!enabled) {
+        content()
+        return
+    }
+    Row(
+        Modifier.padding(bottom = 4.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
 }
 
 /** The current chapter: a bookmark, its start time and, when it has one, its name. */
@@ -338,10 +366,12 @@ private fun Timeline(c: PlayerControls, modifier: Modifier) {
     if (!c.timelineCont.shown) return
     val bright = Color(0xFFF1F1F1)
     val dim = Color(0x80FFFFFF)
+    // the Expressive toolbars are solid 52dp pills: lift the bar (and its 3dp wave) clear of them
+    val seekLift = if (ani.dantotsu.ui.theme.LocalExpressive.current) ExpressiveSeekLift else 0.dp
     Column(
         modifier
             .fillMaxWidth()
-            .padding(start = 8.dp, end = 8.dp, bottom = if (c.isCompact) 42.dp else 36.dp)
+            .padding(start = 8.dp, end = 8.dp, bottom = (if (c.isCompact) 42.dp else 36.dp) + seekLift)
             .handleLayer(c.timelineCont),
     ) {
         Row(
@@ -357,6 +387,9 @@ private fun Timeline(c: PlayerControls, modifier: Modifier) {
         PlayerTimeBar(c.progress)
     }
 }
+
+/** How far the seek bar and skip card rise above the Expressive toolbars (36dp + 20dp = 56dp, 4dp above the 52dp pills). */
+private val ExpressiveSeekLift = 20.dp
 
 /** While locked: the one button left, on a dark 16dp card at the top end. */
 @Composable
@@ -501,7 +534,7 @@ private fun BoxScope.VerticalSliderCard(card: MarginsHandle, slider: SliderHandl
 private fun Buffering(h: ViewHandle, modifier: Modifier) {
     if (!h.shown) return
     Box(modifier.size(72.dp).handleLayer(h), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
+        ProgressSpinner(
             modifier = Modifier.size(56.dp),
             color = MaterialTheme.colorScheme.secondary,
             strokeWidth = 4.dp,

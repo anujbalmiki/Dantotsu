@@ -104,6 +104,7 @@ enum class PrefName(val data: Pref) {
     SkipExtensionIcons(Pref(Location.UI, Boolean::class, false)),
     ExtensionUpdateCheck(Pref(Location.General, Boolean::class, true)),
     BounceEffect(Pref(Location.UI, Boolean::class, true)),
+    ExpressiveUi(Pref(Location.UI, Boolean::class, false)),
     BlurAdultCovers(Pref(Location.UI, Boolean::class, false)),
     DarkMode(Pref(Location.UI, Int::class, 0)),
     ShowYtButton(Pref(Location.UI, Boolean::class, true)),

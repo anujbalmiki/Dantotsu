@@ -170,6 +170,7 @@ class EpisodeAdapter(
                     s, click, long,
                     onDownloadClick = { if (selectionMode) toggleSelection(holder.bindingAdapterPosition) else onDownloadClick(ep.number) },
                     onDownloadLongClick = { long?.invoke() },
+                    index = position, count = arr.size,
                 )
                 1 -> EpisodeGridCard(s, click, long)
                 else -> EpisodeCompactCard(s, click, long)

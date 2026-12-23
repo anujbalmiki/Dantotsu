@@ -296,6 +296,7 @@ class MangaChapterAdapter(
                     onClick = open, onLongClick = long,
                     onDownloadClick = { if (selectionMode) toggleSelection(holderCompose.bindingAdapterPosition) else onDownloadClick(ep) },
                     onDownloadLongClick = { long?.invoke() },
+                    index = position, count = arr.size,
                 )
             }
             }
