@@ -247,6 +247,9 @@ class AnilistQueries {
      * download (it has characters) is as old as the download, so it takes the saved ones.
      */
     fun applySavedDetails(media: Media): Boolean {
+        // Started offline, home never loaded the account: the saved details are filed under it, and
+        // progress made offline is only queued for a signed-in user.
+        restoreSavedUser()
         val raw = Anilist.peekCachedRawQuery("", cacheSpec = savedDetailsSpec(media.id)).valueOrNull() ?: return false
         val data = runCatching { Mapper.parse<Query.Media>(raw).data }.getOrNull() ?: return false
         val fromDownload = media.characters != null
