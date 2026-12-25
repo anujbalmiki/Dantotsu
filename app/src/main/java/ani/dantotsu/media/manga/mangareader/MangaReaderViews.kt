@@ -73,6 +73,8 @@ import ani.dantotsu.ui.reader.ReaderGradient
 import ani.dantotsu.ui.reader.margins
 import ani.dantotsu.ui.theme.DantotsuTheme
 import ani.dantotsu.ui.theme.PoppinsFamily
+import com.alexvasilkov.gestures.GestureController
+import com.alexvasilkov.gestures.State
 import com.alexvasilkov.gestures.views.GestureFrameLayout
 
 /** The page slider's panel: along the bottom, or a 48dp-wide bar down the side when [vertical]. */
@@ -103,7 +105,18 @@ class MangaReaderViews(private val context: Context) {
             maxZoom = 6f
             isRestrictRotation = true
             isRotationEnabled = true
+            isPanEnabled = false
         }
+        // Unzoomed there is nothing to pan, yet the frame would still take a drag that starts a
+        // little sideways away from the list, which then ignores the finger until it is lifted.
+        controller.addOnStateChangeListener(object : GestureController.OnStateChangeListener {
+            override fun onStateChanged(state: State) {
+                controller.settings.isPanEnabled =
+                    State.compare(state.zoom, 1f) > 0 || State.compare(state.rotation, 0f) != 0
+            }
+
+            override fun onStateReset(oldState: State, newState: State) = onStateChanged(newState)
+        })
         layoutParams = FrameLayout.LayoutParams(match, match)
         addView(mangaReaderRecycler)
     }
