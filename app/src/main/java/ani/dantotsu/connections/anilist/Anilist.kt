@@ -89,12 +89,35 @@ object Anilist {
     var rowOrder: String? = null
     var activityMergeTime: Int? = null
     var timezone: String? = null
+    var timezoneName: String? = null
     var animeCustomLists: List<String>? = null
     var mangaCustomLists: List<String>? = null
 
-    /** Set to true when the AniList API reports a "disabled" error. Reset on next successful call. */
+    private const val ANILIST_RETRY_COOLDOWN_MS = 60_000L
+
+    /** Set to true when the AniList API reports a "disabled" or unreachable error. Reset on next successful call. */
     @Volatile
     var anilistDisabledSignal: Boolean = false
+    @Volatile
+    private var anilistDisabledAtMs: Long = 0L
+    @Volatile
+    var offlinePromptShownThisSession: Boolean = false
+    @Volatile
+    var allowOfflineCacheInMain: Boolean = false
+
+    fun setAnilistDisabled(disabled: Boolean) {
+        anilistDisabledSignal = disabled
+        anilistDisabledAtMs = if (disabled) System.currentTimeMillis() else 0L
+    }
+
+    fun shouldBypassAnilistForFallback(): Boolean {
+        if (!anilistDisabledSignal) return false
+        val disabledAt = anilistDisabledAtMs
+        if (disabledAt > 0L && System.currentTimeMillis() - disabledAt >= ANILIST_RETRY_COOLDOWN_MS) {
+            return false
+        }
+        return true
+    }
     var lastError: String? = null
 
     val sortBy = listOf(
@@ -248,6 +271,29 @@ object Anilist {
         else -> 0
     }
 
+    fun availableTimezones(): List<String> {
+        val now = java.time.Instant.now()
+        val allowedPrefixes = listOf(
+            "Africa/", "America/", "Antarctica/", "Asia/",
+            "Atlantic/", "Australia/", "Europe/", "Indian/", "Pacific/"
+        )
+        return java.time.ZoneId.getAvailableZoneIds()
+            .asSequence()
+            .filter { id -> id == "UTC" || allowedPrefixes.any { id.startsWith(it) } }
+            .map { id -> id to java.time.ZoneId.of(id).rules.getOffset(now).totalSeconds }
+            .sortedWith(compareBy({ it.second }, { it.first }))
+            .map { it.first }
+            .toList()
+    }
+
+    fun formatTimezoneDisplay(zoneName: String): String {
+        return runCatching {
+            val offset = java.time.ZoneId.of(zoneName).rules.getOffset(java.time.Instant.now())
+            val id = if (offset.totalSeconds == 0) "+00:00" else offset.id
+            "(GMT$id) $zoneName"
+        }.getOrDefault(zoneName)
+    }
+
     fun getDisplayTimezone(apiTimezone: String, context: Context): String {
         val noTimezone = context.getString(R.string.selected_no_time_zone)
         val parts = apiTimezone.split(":")
@@ -332,6 +378,11 @@ object Anilist {
         bg = null
         episodesWatched = null
         chapterRead = null
+        timezone = null
+        timezoneName = null
+        setAnilistDisabled(false)
+        offlinePromptShownThisSession = false
+        allowOfflineCacheInMain = false
         initialized = false
         PrefManager.removeVal(PrefName.AnilistToken)
         PrefManager.removeVal(PrefName.AnilistUserId)
@@ -460,7 +511,7 @@ object Anilist {
         val message = extractGraphQLForbiddenMessage(jsonText, jsonCode)
         lastError = message
         if (message.contains("disabled", ignoreCase = true)) {
-            anilistDisabledSignal = true
+            setAnilistDisabled(true)
         } else if (jsonCode == 401 || message.contains("Invalid token", ignoreCase = true)) {
             tokenInvalid = true
             if (!show) snackString("Anilist token expired, please login again")
@@ -471,11 +522,12 @@ object Anilist {
     }
 
     fun handleQueryException(e: Exception, show: Boolean) {
-        if (e is java.net.UnknownHostException ||
+        if (anilistDisabledSignal ||
+            e is java.net.UnknownHostException ||
             e is java.net.ConnectException ||
             e.cause is java.net.UnknownHostException ||
             e.cause is java.net.ConnectException) {
-            anilistDisabledSignal = true
+            setAnilistDisabled(true)
         }
         if (lastError == null) {
             lastError = e.message
@@ -575,12 +627,13 @@ object Anilist {
             handle403Or400Error(response.text, response.code, r.show)
         }
         if (!response.text.startsWith("{")) {
-            anilistDisabledSignal = true
+            setAnilistDisabled(true)
             val downMsg = (currContext()?.getString(R.string.anilist_down) ?: "AniList is down") + " (error: ${response.code})"
             lastError = downMsg
             throw Exception(downMsg)
         }
-        anilistDisabledSignal = false
+        setAnilistDisabled(false)
+        allowOfflineCacheInMain = false
         if (r.useToken && token != null) tokenInvalid = false
         if (r.cacheSpec != null && r.cacheKey != null) responseCache.put(r.cacheKey, response.text, r.cacheSpec)
         return response.text

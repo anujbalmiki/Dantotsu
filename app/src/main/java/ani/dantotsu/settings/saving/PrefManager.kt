@@ -371,6 +371,8 @@ object PrefManager {
         serializeLater.forEach { (key, value) -> serializeClass(key, value, Location.Irrelevant) }
     }
 
+    fun hasCustomVal(key: String): Boolean = irrelevantPreferences?.contains(key) == true
+
     fun removeCustomVal(key: String) {
         //for custom force irrelevant
         with(irrelevantPreferences!!.edit()) {

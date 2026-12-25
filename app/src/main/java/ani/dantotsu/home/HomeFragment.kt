@@ -412,24 +412,32 @@ class HomeFragment : Fragment() {
 
     private fun showRescueModeOfflineDialog(ctx: Context) {
         if (!isAdded || !viewCreated) return
+        Anilist.offlinePromptShownThisSession = true
         ctx.customAlertDialog().apply {
             setTitle(R.string.rescue_mode_prompt_title)
             setMessage(R.string.rescue_mode_offline_prompt_message)
             setPosButton(R.string.use_offline_cache) {
-                Anilist.anilistDisabledSignal = false
+                Anilist.allowOfflineCacheInMain = true
                 snackString(ctx.getString(R.string.offline_mode_active))
             }
             setNeutralButton(R.string.rescue_mode_enable) {
                 PrefManager.setVal(PrefName.RescueMode, true)
-                Anilist.anilistDisabledSignal = false
+                Anilist.setAnilistDisabled(false)
+                Anilist.offlinePromptShownThisSession = false
                 (activity as? MainActivity)?.serviceChanged()
                     ?: activity?.let { startMainActivity(it) }
             }
             setNegButton(R.string.cancel) {
-                Anilist.anilistDisabledSignal = false
+                Anilist.offlinePromptShownThisSession = true
             }
             show()
         }
+    }
+
+    private fun maybeShowOfflineDialog() {
+        val isAnilist = MediaServiceType.current() == MediaServiceType.ANILIST
+        if (!Anilist.anilistDisabledSignal || !isAnilist || Anilist.offlinePromptShownThisSession) return
+        context?.let { showRescueModeOfflineDialog(it) }
     }
 
     private fun applyDynamicHomeLayout(): Boolean {
@@ -541,6 +549,7 @@ class HomeFragment : Fragment() {
         if (viewCreated) {
             val rescueMode: Boolean = PrefManager.getVal(PrefName.RescueMode)
             val isAnilist = MediaServiceType.current() == MediaServiceType.ANILIST
+            val isPullToRefresh = ui.refreshing
             if (isAnilist && !rescueMode && !model.loaded) {
                 withContext(Dispatchers.IO) {
                     Anilist.query.restoreSavedUser()
@@ -553,9 +562,9 @@ class HomeFragment : Fragment() {
             }
             ensureUserDataLoaded(rescueMode)
 
-            if (Anilist.anilistDisabledSignal && isAnilist) {
+            if (!isPullToRefresh) {
                 withContext(Dispatchers.Main) {
-                    context?.let { showRescueModeOfflineDialog(it) }
+                    maybeShowOfflineDialog()
                 }
             }
 
@@ -563,7 +572,6 @@ class HomeFragment : Fragment() {
                 applyDynamicHomeLayout()
             }
 
-            val isPullToRefresh = ui.refreshing
             val homeLoaded = withContext(Dispatchers.IO) {
                 model.initHomePage(forceRefresh = isPullToRefresh)
             }
@@ -580,6 +588,7 @@ class HomeFragment : Fragment() {
             withContext(Dispatchers.Main) {
                 model.empty.postValue(empty)
                 ui.hidden.visible = false
+                maybeShowOfflineDialog()
             }
 
             live.postValue(false)
@@ -589,7 +598,10 @@ class HomeFragment : Fragment() {
 
     override fun onResume() {
         if (!model.loaded) Refresh.activity[1]!!.postValue(true)
-        if (viewCreated) updateNotificationDot()
+        if (viewCreated) {
+            updateNotificationDot()
+            maybeShowOfflineDialog()
+        }
         super.onResume()
     }
 }

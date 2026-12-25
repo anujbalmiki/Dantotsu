@@ -71,6 +71,7 @@ class DownloadsManager(private val context: Context) {
      */
     fun rebuildIndexFromDisk(): Int {
         var added = 0
+        val indexed = downloadsList.mapTo(HashSet()) { Triple(it.type, it.titleName, it.chapterName) }
         for (type in listOf(MediaType.ANIME, MediaType.MANGA, MediaType.NOVEL)) {
             val directory = getBaseDirectory(context, type) ?: continue
             if (!directory.exists() || !directory.isDirectory) continue
@@ -85,10 +86,7 @@ class DownloadsManager(private val context: Context) {
                     // Skip empty shells left behind by a cancelled download.
                     if (chapterDir.listFiles().none { it.isFile && it.length() > 0 }) continue
 
-                    val alreadyIndexed = downloadsList.any {
-                        it.type == type && it.titleName == title && it.chapterName == chapter
-                    }
-                    if (!alreadyIndexed) {
+                    if (indexed.add(Triple(type, title, chapter))) {
                         downloadsList.add(DownloadedType(title, chapter, type))
                         added++
                     }
